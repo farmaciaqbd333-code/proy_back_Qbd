@@ -83,9 +83,11 @@ namespace Proy_back_QBD.Services.AppMedico
             return (acceso, filas);
         }
 
-        private async Task<List<string>> CodigosEspecialidadLista()
+        /// <summary>Códigos de especialidad de los productos activos asignados al médico (más usados primero).</summary>
+        private async Task<List<string>> CodigosEspecialidadLista(string cmpNormal)
         {
-            var filas = await _context.ListaPrecios.AsNoTracking().Where(p => p.Activo)
+            var asignados = (await ProductosAsignados(cmpNormal)).ToList();
+            var filas = await _context.ListaPrecios.AsNoTracking().Where(p => p.Activo && asignados.Contains(p.Id))
                 .Select(p => new { p.Especialidad1, p.Especialidad2, p.Especialidad3 }).ToListAsync();
             return filas.SelectMany(f => new[] { f.Especialidad1, f.Especialidad2, f.Especialidad3 })
                 .Where(e => !string.IsNullOrWhiteSpace(e)).Select(e => e!.Trim())
@@ -101,7 +103,7 @@ namespace Proy_back_QBD.Services.AppMedico
                 MedicoId = principal.Id,
                 Nombre = (principal.Nombre ?? "").Trim(),
                 Especialidad = principal.Especialidad,
-                EspecialidadesSugeridas = AppMedicoReglas.EspecialidadesSugeridas(principal.Especialidad, await CodigosEspecialidadLista()),
+                EspecialidadesSugeridas = AppMedicoReglas.EspecialidadesSugeridas(principal.Especialidad, await CodigosEspecialidadLista(acceso.Cmp)),
                 SedeId = principal.SedeId > 0 ? principal.SedeId : null,
                 DebeCambiarContrasena = acceso.DebeCambiar,
             };
@@ -196,13 +198,10 @@ namespace Proy_back_QBD.Services.AppMedico
                 .Where(f => f.Cmp == acceso.Cmp).Select(f => f.ListaPrecioId).ToListAsync()).ToHashSet();
             var asignados = await ProductosAsignados(acceso.Cmp);
 
-            HashSet<int>? soloIds = null;
-            if (soloFavoritos) soloIds = new HashSet<int>(favoritos);
-            if (soloAsignados)
-            {
-                if (soloIds == null) soloIds = new HashSet<int>(asignados);
-                else soloIds.IntersectWith(asignados);
-            }
+            // El médico SOLO ve los productos que QBD le asignó en Lista de Precios.
+            // soloAsignados se mantiene en la firma por compatibilidad, pero ya siempre se aplica.
+            var soloIds = new HashSet<int>(asignados);
+            if (soloFavoritos) soloIds.IntersectWith(favoritos);
 
             var query = AppMedicoConsultas.Catalogo(_context, search, especialidad, categoria, soloIds);
 
@@ -251,8 +250,8 @@ namespace Proy_back_QBD.Services.AppMedico
 
         public async Task<List<string>> EspecialidadesCatalogo(SesionMedico sesion)
         {
-            await Sesion(sesion);
-            return await CodigosEspecialidadLista();
+            var acceso = await Sesion(sesion);
+            return await CodigosEspecialidadLista(acceso.Cmp);
         }
 
         public async Task MarcarFavorito(SesionMedico sesion, int productoId, bool favorito)
@@ -262,7 +261,8 @@ namespace Proy_back_QBD.Services.AppMedico
             var existente = await set.FirstOrDefaultAsync(f => f.Cmp == acceso.Cmp && f.ListaPrecioId == productoId);
             if (favorito && existente == null)
             {
-                if (!await _context.ListaPrecios.AnyAsync(p => p.Id == productoId && p.Activo))
+                if (!await _context.ListaPrecios.AnyAsync(p => p.Id == productoId && p.Activo)
+                    || !(await ProductosAsignados(acceso.Cmp)).Contains(productoId))
                     throw new NotFoundException("El producto no existe o ya no está en la lista.");
                 set.Add(new MedicoProductoFavorito { Cmp = acceso.Cmp, ListaPrecioId = productoId, FechaCreacion = Ahora() });
                 await _context.SaveChangesAsync();
@@ -315,9 +315,11 @@ namespace Proy_back_QBD.Services.AppMedico
             var medicoId = (filas.FirstOrDefault(f => f.SedeId == sedeId) ?? filas[0]).Id;
 
             // Precios SIEMPRE desde la base (Lista A), nunca desde la app
+            // Solo productos asignados al médico: uno quitado de su lista cuenta como "no disponible"
             var ids = request.Items.Select(i => i.ProductoId).Distinct().ToList();
+            var asignados = (await ProductosAsignados(acceso.Cmp)).ToList();
             var productos = await _context.ListaPrecios.AsNoTracking()
-                .Where(p => ids.Contains(p.Id) && p.Activo).ToDictionaryAsync(p => p.Id);
+                .Where(p => ids.Contains(p.Id) && p.Activo && asignados.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
             var faltan = ids.Where(id => !productos.ContainsKey(id)).ToList();
             if (faltan.Count > 0)
                 throw new BadRequestException("Algunos productos ya no están disponibles. Actualiza el catálogo y vuelve a intentar.");

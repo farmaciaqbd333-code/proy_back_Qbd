@@ -29,7 +29,11 @@ public class AppMedicoTests
     /// Directorio: la Dra. Pérez (CMP 091379) está en Central (1) y Puno (2); el Dr. Rojas (CMP 24669) solo en Central.
     /// Lista de precios: 3 productos activos y 1 desactivado.
     /// </summary>
-    private static async Task<ApiContext> Datos()
+    /// <param name="asignarTodo">
+    /// true: QBD ya le asignó a la Dra. Pérez los productos 1, 2 y 3, y al Dr. Rojas el 1 y el 2
+    /// (la app solo muestra y deja pedir productos asignados).
+    /// </param>
+    private static async Task<ApiContext> Datos(bool asignarTodo = true)
     {
         var ctx = Memoria();
         ctx.Sedes.AddRange(new Sede { Id = 1, Nombre = "CENTRAL" }, new Sede { Id = 2, Nombre = "PUNO" }, new Sede { Id = 3, Nombre = "JULIACA" });
@@ -45,6 +49,13 @@ public class AppMedicoTests
             new ListaPrecio { Id = 2, Producto = "ACICLOVIR JARABE C.S.P 120 ML", Ifas = "ACICLOVIR 200mg/5ml", CodigoA = "A002", PrecioA = 37m, PrecioB = 43m, PrecioC = 75m, Especialidad1 = "PED", Categoria = "FM" },
             new ListaPrecio { Id = 3, Producto = "SHAMPOO VETERINARIO", CodigoA = "V001", PrecioA = null, Especialidad1 = "DERM", Categoria = "FMVET" },
             new ListaPrecio { Id = 4, Producto = "PRODUCTO RETIRADO", CodigoA = "X", PrecioA = 10m, Activo = false });
+        if (asignarTodo)
+        {
+            foreach (var productoId in new[] { 1, 2, 3, 4 })
+                ctx.MedicoProductoAsignados.Add(new MedicoProductoAsignado { ListaPrecioId = productoId, MedicoId = 10, Cmp = "91379" });
+            foreach (var productoId in new[] { 1, 2 })
+                ctx.MedicoProductoAsignados.Add(new MedicoProductoAsignado { ListaPrecioId = productoId, MedicoId = 20, Cmp = "24669" });
+        }
         await ctx.SaveChangesAsync();
         return ctx;
     }
@@ -264,7 +275,7 @@ public class AppMedicoTests
     [Fact]
     public async Task Asignacion_DirectorioDeTodasLasSedes_AsignarYQuitar()
     {
-        using var ctx = await Datos();
+        using var ctx = await Datos(asignarTodo: false);
         var pm = new ProductoMedicoService(ctx);
 
         var directorio = await pm.MedicosAsignables();
@@ -294,27 +305,34 @@ public class AppMedicoTests
     }
 
     [Fact]
-    public async Task Asignacion_LaAppMuestraLosProductosAsignadosPorCmp()
+    public async Task Asignacion_LaAppSoloMuestraYDejaPedirLosProductosAsignados()
     {
-        using var ctx = await Datos();
+        using var ctx = await Datos(asignarTodo: false);
         var s = Servicio(ctx);
         var sesion = SesionDe(await EntrarComoPerez(s));
         var pm = new ProductoMedicoService(ctx);
+
+        // Sin asignaciones no ve nada
+        Assert.Equal(0, (await s.Catalogo(sesion, null, null, null, false, 1, 50)).Total);
+        Assert.Empty(await s.EspecialidadesCatalogo(sesion));
 
         // Asignado a su fila de Puno (#11): igual lo ve, porque es el mismo CMP
         await pm.Asignar(2, new[] { 11 }, 1);
         await pm.Asignar(3, new[] { 20 }, 1); // de otro médico
 
-        var mios = await s.Catalogo(sesion, null, null, null, false, 1, 50, soloAsignados: true);
-        Assert.Equal(new[] { 2 }, mios.Items.Select(i => i.Id));
-        Assert.True(mios.Items[0].Asignado);
-
+        // Con o sin soloAsignados, el catálogo es solo lo asignado
         var todo = await s.Catalogo(sesion, null, null, null, false, 1, 50);
-        Assert.Equal(3, todo.Total); // el catálogo completo sigue igual
-        Assert.Equal(new[] { 2 }, todo.Items.Where(i => i.Asignado).Select(i => i.Id));
+        Assert.Equal(new[] { 2 }, todo.Items.Select(i => i.Id));
+        Assert.True(todo.Items[0].Asignado);
+        Assert.Equal(new[] { 2 }, (await s.Catalogo(sesion, null, null, null, false, 1, 50, soloAsignados: true)).Items.Select(i => i.Id));
+        Assert.Equal(new[] { "PED" }, await s.EspecialidadesCatalogo(sesion));
 
-        await s.MarcarFavorito(sesion, 1, true);
-        Assert.Empty((await s.Catalogo(sesion, null, null, null, true, 1, 50, soloAsignados: true)).Items);
+        // No puede marcar de favorito ni pedir lo que no le asignaron
+        await Assert.ThrowsAsync<NotFoundException>(() => s.MarcarFavorito(sesion, 1, true));
+        await Assert.ThrowsAsync<BadRequestException>(() => s.CrearPedido(sesion, new PedidoMedicoCreateReq
+            { SedeId = 1, Items = { new() { ProductoId = 3, Cantidad = 1 } } }));
+        var pedido = await s.CrearPedido(sesion, new PedidoMedicoCreateReq { SedeId = 1, Items = { new() { ProductoId = 2, Cantidad = 1 } } });
+        Assert.Equal(37m, pedido.Total);
     }
 
     // ===================== Pedidos =====================
