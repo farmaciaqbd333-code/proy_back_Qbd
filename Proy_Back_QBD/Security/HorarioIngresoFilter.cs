@@ -29,7 +29,7 @@ namespace Proy_back_QBD.Security
             _cache = cache;
         }
 
-        private sealed record Horario(int? TipoId, TimeOnly? Entrada, TimeOnly? Salida);
+        private sealed record Horario(int? TipoId, HorarioSemanal Semanal);
 
         public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
         {
@@ -40,17 +40,18 @@ namespace Proy_back_QBD.Security
                 Horario? h = await _cache.GetOrCreateAsync($"horario-ingreso:{idUsuario}", async entrada =>
                 {
                     entrada.AbsoluteExpirationRelativeToNow = DuracionCache;
-                    return await _context.Usuarios
-                        .Where(u => u.Id == idUsuario)
-                        .Select(u => new Horario(u.TipoId, u.HorarioEntrada, u.HorarioSalida))
-                        .FirstOrDefaultAsync();
+                    var u = await _context.Usuarios
+                        .AsNoTracking()
+                        .Include(x => x.HorariosDia)
+                        .FirstOrDefaultAsync(x => x.Id == idUsuario);
+                    return u == null
+                        ? null
+                        : new Horario(u.TipoId, HorarioSemanal.Crear(u.HorarioEntrada, u.HorarioSalida, u.HorarioAlmuerzo, u.HorarioRegreso, u.HorariosDia));
                 });
 
-                if (h != null && !EstadoTurno.PuedeIngresar(h.TipoId, h.Entrada, h.Salida, EstadoTurno.AhoraLima()))
+                string? mensaje = h == null ? null : EstadoTurno.MotivoSinIngreso(h.TipoId, h.Semanal, EstadoTurno.AhoraLima(), sesionAbierta: true);
+                if (mensaje != null)
                 {
-                    string mensaje = h.Entrada == null || h.Salida == null
-                        ? "Tu usuario no tiene horario cargado: se cerró tu sesión."
-                        : $"Terminó tu horario de ingreso ({h.Entrada.Value.Add(-EstadoTurno.Margen):HH\\:mm} a {h.Salida.Value.Add(EstadoTurno.Margen):HH\\:mm}): se cerró tu sesión.";
                     context.Result = new ObjectResult(new { codigo = Codigo, message = mensaje })
                     {
                         StatusCode = StatusCodes.Status401Unauthorized

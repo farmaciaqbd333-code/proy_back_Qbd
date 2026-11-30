@@ -44,6 +44,8 @@ namespace Proy_back_QBD.Dto.Response
         public TimeOnly? HorarioSalida { get; set; }
         public TimeOnly? HorarioAlmuerzo { get; set; }
         public TimeOnly? HorarioRegreso { get; set; }
+        /// <summary>Horario rotativo (uno por día de la semana); vacío = horario fijo.</summary>
+        public List<Proy_back_QBD.Dto.Request.HorarioDiaDto> HorariosDia { get; set; } = new();
         public string? CQFP { get; set; }
         public PersonaRes? PersonaRes { get; set; }
         public string? TipoUsuario { get; set; }
@@ -71,6 +73,8 @@ namespace Proy_back_QBD.Dto.Response
         public TimeOnly? HorarioSalida { get; set; }
         public TimeOnly? HorarioAlmuerzo { get; set; }
         public TimeOnly? HorarioRegreso { get; set; }
+        /// <summary>Horario rotativo (uno por día de la semana); vacío = horario fijo.</summary>
+        public List<Proy_back_QBD.Dto.Request.HorarioDiaDto> HorariosDia { get; set; } = new();
         public string? CQFP { get; set; }
         public PersonaRes? PersonaRes { get; set; }
         public string? TipoUsuario { get; set; }

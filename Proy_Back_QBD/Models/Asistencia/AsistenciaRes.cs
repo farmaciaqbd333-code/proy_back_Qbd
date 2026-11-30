@@ -30,6 +30,8 @@ namespace Proy_back_QBD.Dto.Response
         public TimeOnly? Entrada { get; set; }
         public TimeOnly? Regreso { get; set; }
         public TimeOnly? Salida { get; set; }
+        /// <summary>Horario rotativo (uno por día de la semana); vacío = horario fijo (Entrada, Salida...).</summary>
+        public List<Proy_back_QBD.Dto.Request.HorarioDiaDto> HorariosDia { get; set; } = new();
         public List<FechaConHoras>? Asistencias { get; set; }
     }
 }

@@ -31,6 +31,7 @@ namespace Proy_back_QBD.Services
                 .Include(a => a.Persona)
                 .Include(a => a.Sede)
                 .Include(a => a.Tipo)
+                .Include(a => a.HorariosDia)
                 .FirstOrDefaultAsync(a => a.Codigo != null && a.Codigo.Trim() == codigoLimpio && a.Estado == true);
 
             if (usuario == null || !Contrasenas.Verificar(contrasena, usuario.Contrasena))
@@ -57,8 +58,57 @@ namespace Proy_back_QBD.Services
                 Id = usuario.Id,
                 IdGeneral = usuario.IdGeneral,
                 Estado = usuario.Estado,
-                HorarioSalida = usuario.HorarioSalida,
+                // Con horario rotativo, la salida de hoy
+                HorarioSalida = HorarioDe(usuario).DelDia(DateOnly.FromDateTime(EstadoTurno.AhoraLima())).Salida ?? usuario.HorarioSalida,
             };
+        }
+
+        private static HorarioSemanal HorarioDe(Usuario u) =>
+            HorarioSemanal.Crear(u.HorarioEntrada, u.HorarioSalida, u.HorarioAlmuerzo, u.HorarioRegreso, u.HorariosDia);
+
+        private static readonly string[] NombresDia = { "domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado" };
+
+        /// <summary>
+        /// Valida el horario rotativo que llega del front y lo convierte en filas.
+        /// Cada día debe tener entrada y salida o estar marcado como libre; al menos un día debe tener turno.
+        /// </summary>
+        public static List<UsuarioHorarioDia> HorariosDiaDesde(IEnumerable<HorarioDiaDto> dias)
+        {
+            var lista = dias.ToList();
+            if (lista.Count == 0)
+            {
+                return new();
+            }
+            if (lista.Any(d => d.DiaSemana < 0 || d.DiaSemana > 6))
+            {
+                throw new BadRequestException("Día de la semana inválido en el horario (0 = domingo … 6 = sábado).");
+            }
+            if (lista.GroupBy(d => d.DiaSemana).Any(g => g.Count() > 1))
+            {
+                throw new BadRequestException("El horario tiene un día de la semana repetido.");
+            }
+            var incompleto = lista.FirstOrDefault(d => !d.Libre && (d.HorarioEntrada == null || d.HorarioSalida == null));
+            if (incompleto != null)
+            {
+                throw new BadRequestException($"El {NombresDia[incompleto.DiaSemana]} necesita hora de entrada y de salida, o márcalo como día libre.");
+            }
+            if (lista.All(d => d.Libre))
+            {
+                throw new BadRequestException("El horario rotativo necesita al menos un día de trabajo.");
+            }
+            return lista
+                .OrderBy(d => d.DiaSemana)
+                .Select(d => new UsuarioHorarioDia
+                {
+                    DiaSemana = d.DiaSemana,
+                    Libre = d.Libre,
+                    // Un día libre no guarda horas
+                    HorarioEntrada = d.Libre ? null : d.HorarioEntrada,
+                    HorarioSalida = d.Libre ? null : d.HorarioSalida,
+                    HorarioAlmuerzo = d.Libre ? null : d.HorarioAlmuerzo,
+                    HorarioRegreso = d.Libre ? null : d.HorarioRegreso,
+                })
+                .ToList();
         }
         public async Task<Usuario?> Crear(UsuarioCreateReq request)
         {
@@ -75,6 +125,7 @@ namespace Proy_back_QBD.Services
             usuario.PersonaId = persona.Id;
             usuario.Modificador = persona.Creador;
             usuario.Codigo = $"{ObtenerIniciales(persona.NombreCompleto)}{persona.FechaNacimiento:ddMM}";
+            usuario.HorariosDia = HorariosDiaDesde(request.HorariosDia ?? new());
             await _context.Usuarios.AddAsync(usuario);
             await _context.SaveChangesAsync();
             return usuario;
@@ -95,10 +146,18 @@ namespace Proy_back_QBD.Services
         {
             Usuario? usuario = await _context.Usuarios
             .Include(a => a.Persona)
+            .Include(a => a.HorariosDia)
             .FirstOrDefaultAsync(a => a.Id == id);
             if (usuario == null)
             {
                 return null;
+            }
+            // null = el cliente no envió el horario por día: se deja como está
+            if (request.HorariosDia != null)
+            {
+                var nuevos = HorariosDiaDesde(request.HorariosDia);
+                _context.UsuarioHorariosDia.RemoveRange(usuario.HorariosDia);
+                usuario.HorariosDia = nuevos;
             }
             var contrasenaAnterior = usuario.Contrasena;
             _mapper.Map(request, usuario);
@@ -129,20 +188,10 @@ namespace Proy_back_QBD.Services
         public async Task<string?> BloqueoDeIngreso(int usuarioId, DateTime ahoraLima)
         {
             var u = await _context.Usuarios
-                .Where(a => a.Id == usuarioId)
-                .Select(a => new { a.TipoId, a.HorarioEntrada, a.HorarioSalida })
-                .FirstOrDefaultAsync();
-            if (u == null || EstadoTurno.PuedeIngresar(u.TipoId, u.HorarioEntrada, u.HorarioSalida, ahoraLima))
-            {
-                return null;
-            }
-            if (u.HorarioEntrada == null || u.HorarioSalida == null)
-            {
-                return "Tu usuario no tiene horario cargado: no puedes ingresar. Pide al administrador que registre tu horario.";
-            }
-            string desde = u.HorarioEntrada.Value.Add(-EstadoTurno.Margen).ToString("HH:mm");
-            string hasta = u.HorarioSalida.Value.Add(EstadoTurno.Margen).ToString("HH:mm");
-            return $"Fuera de tu horario: solo puedes ingresar de {desde} a {hasta} (30 min antes de tu entrada y 30 min después de tu salida).";
+                .AsNoTracking()
+                .Include(a => a.HorariosDia)
+                .FirstOrDefaultAsync(a => a.Id == usuarioId);
+            return u == null ? null : EstadoTurno.MotivoSinIngreso(u.TipoId, HorarioDe(u), ahoraLima);
         }
 
         public Task<List<UsuarioListaRes>?> Listar() => Listar(EstadoTurno.AhoraLima());
@@ -163,6 +212,15 @@ namespace Proy_back_QBD.Services
                 HorarioAlmuerzo = a.HorarioAlmuerzo,
                 HorarioRegreso = a.HorarioRegreso,
                 HorarioSalida = a.HorarioSalida,
+                HorariosDia = a.HorariosDia.OrderBy(h => h.DiaSemana).Select(h => new HorarioDiaDto
+                {
+                    DiaSemana = h.DiaSemana,
+                    Libre = h.Libre,
+                    HorarioEntrada = h.HorarioEntrada,
+                    HorarioSalida = h.HorarioSalida,
+                    HorarioAlmuerzo = h.HorarioAlmuerzo,
+                    HorarioRegreso = h.HorarioRegreso,
+                }).ToList(),
                 CQFP = a.CQFP,
                 TipoUsuario = a.Tipo.Nombre,
                 TipoUsuarioId = a.TipoId,
@@ -205,8 +263,16 @@ namespace Proy_back_QBD.Services
             foreach (UsuarioListaRes u in usuarios)
             {
                 IReadOnlyCollection<DateOnly> dias = u.Id != null && diasPorUsuario.TryGetValue(u.Id.Value, out var d) ? d : Array.Empty<DateOnly>();
-                u.EstadoTurno = EstadoTurno.Calcular(u.Estado ?? true, u.TipoUsuarioId, u.HorarioEntrada, u.HorarioSalida, dias, ahoraLima);
-                u.MotivoTurno = EstadoTurno.Motivo(u.Estado ?? true, u.TipoUsuarioId, u.HorarioEntrada, u.HorarioSalida, dias, ahoraLima);
+                HorarioSemanal horario = HorarioSemanal.Crear(u.HorarioEntrada, u.HorarioSalida, u.HorarioAlmuerzo, u.HorarioRegreso,
+                    u.HorariosDia.Select(h => new UsuarioHorarioDia
+                    {
+                        DiaSemana = h.DiaSemana,
+                        Libre = h.Libre,
+                        HorarioEntrada = h.HorarioEntrada,
+                        HorarioSalida = h.HorarioSalida,
+                    }));
+                u.EstadoTurno = EstadoTurno.Calcular(u.Estado ?? true, u.TipoUsuarioId, horario, dias, ahoraLima);
+                u.MotivoTurno = EstadoTurno.Motivo(u.Estado ?? true, u.TipoUsuarioId, horario, dias, ahoraLima);
 
                 var propias = u.Id != null && marcasPorUsuario.TryGetValue(u.Id.Value, out var m) ? m : new();
                 var hoy = EstadoTurno.AsistenciaHoy(
@@ -233,6 +299,15 @@ namespace Proy_back_QBD.Services
                 HorarioAlmuerzo = a.HorarioAlmuerzo,
                 HorarioRegreso = a.HorarioRegreso,
                 HorarioSalida = a.HorarioSalida,
+                HorariosDia = a.HorariosDia.OrderBy(h => h.DiaSemana).Select(h => new HorarioDiaDto
+                {
+                    DiaSemana = h.DiaSemana,
+                    Libre = h.Libre,
+                    HorarioEntrada = h.HorarioEntrada,
+                    HorarioSalida = h.HorarioSalida,
+                    HorarioAlmuerzo = h.HorarioAlmuerzo,
+                    HorarioRegreso = h.HorarioRegreso,
+                }).ToList(),
                 CQFP = a.CQFP,
                 TipoUsuario = a.Tipo.Nombre,
                 Codigo = a.Codigo,

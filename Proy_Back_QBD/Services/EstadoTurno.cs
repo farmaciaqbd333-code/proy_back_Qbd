@@ -11,6 +11,8 @@ namespace Proy_back_QBD.Services
     /// <item>INACTIVO: fuera de esa ventana, sin entrada marcada o sin horario.</item>
     /// </list>
     /// Las horas son de Lima (UTC−5, sin horario de verano).
+    /// Con horario rotativo (<see cref="HorarioSemanal"/>) cada turno usa el horario del día de la semana
+    /// en que empieza; un día libre no tiene turno (motivo "día libre").
     /// </summary>
     public static class EstadoTurno
     {
@@ -53,31 +55,53 @@ namespace Proy_back_QBD.Services
         /// Puede iniciar sesión: el administrador siempre; los demás solo de su entrada − 30 min
         /// a su salida + 30 min (turno de hoy o el de ayer si cruza la medianoche). Sin horario, no.
         /// </summary>
-        public static bool PuedeIngresar(int? tipoId, TimeOnly? horarioEntrada, TimeOnly? horarioSalida, DateTime ahoraLima)
+        public static bool PuedeIngresar(int? tipoId, TimeOnly? horarioEntrada, TimeOnly? horarioSalida, DateTime ahoraLima) =>
+            PuedeIngresar(tipoId, HorarioSemanal.DeFijo(horarioEntrada, horarioSalida), ahoraLima);
+
+        /// <summary>Igual, con el horario del día que corresponde (horario rotativo y días libres).</summary>
+        public static bool PuedeIngresar(int? tipoId, HorarioSemanal horario, DateTime ahoraLima)
         {
             if (tipoId == Roles.Admin)
             {
                 return true;
             }
-            if (horarioEntrada == null || horarioSalida == null)
+            return EnVentanaDeTurno(horario, ahoraLima);
+        }
+
+        /// <summary>Ahora está entre la entrada − 30 min y la salida + 30 min del turno de hoy o del de ayer.</summary>
+        private static bool EnVentanaDeTurno(HorarioSemanal horario, DateTime ahoraLima, IReadOnlyCollection<DateOnly>? soloDias = null) =>
+            horario.TurnosCercanos(ahoraLima).Any(t =>
+                (soloDias == null || soloDias.Contains(t.Dia)) &&
+                ahoraLima >= t.Entrada - Margen && ahoraLima <= t.Salida + Margen);
+
+        /// <summary>
+        /// Mensaje para quien no puede ingresar ahora (null si puede): sin horario, día libre
+        /// o la ventana de ingreso de hoy. <paramref name="sesionAbierta"/>: ya estaba dentro y se le cierra la sesión.
+        /// </summary>
+        public static string? MotivoSinIngreso(int? tipoId, HorarioSemanal horario, DateTime ahoraLima, bool sesionAbierta = false)
+        {
+            if (PuedeIngresar(tipoId, horario, ahoraLima))
             {
-                return false;
+                return null;
             }
-            DateOnly hoy = DateOnly.FromDateTime(ahoraLima);
-            foreach (DateOnly dia in new[] { hoy, hoy.AddDays(-1) })
+            if (!horario.TieneAlgunTurno)
             {
-                DateTime entrada = dia.ToDateTime(horarioEntrada.Value);
-                DateTime salida = dia.ToDateTime(horarioSalida.Value);
-                if (salida <= entrada)
-                {
-                    salida = salida.AddDays(1);
-                }
-                if (ahoraLima >= entrada - Margen && ahoraLima <= salida + Margen)
-                {
-                    return true;
-                }
+                return sesionAbierta
+                    ? "Tu usuario no tiene horario cargado: se cerró tu sesión."
+                    : "Tu usuario no tiene horario cargado: no puedes ingresar. Pide al administrador que registre tu horario.";
             }
-            return false;
+            HorarioDia hoy = horario.DelDia(DateOnly.FromDateTime(ahoraLima));
+            if (!hoy.TieneTurno)
+            {
+                return sesionAbierta
+                    ? "Hoy es tu día libre: se cerró tu sesión."
+                    : "Hoy es tu día libre según tu horario: no puedes ingresar.";
+            }
+            string desde = hoy.Entrada!.Value.Add(-Margen).ToString("HH:mm");
+            string hasta = hoy.Salida!.Value.Add(Margen).ToString("HH:mm");
+            return sesionAbierta
+                ? $"Terminó tu horario de ingreso ({desde} a {hasta}): se cerró tu sesión."
+                : $"Fuera de tu horario: hoy solo puedes ingresar de {desde} a {hasta} (30 min antes de tu entrada y 30 min después de tu salida).";
         }
 
         // ===== Asistencia del día (columna ASISTENCIA de Control de Usuarios) =====
@@ -120,6 +144,7 @@ namespace Proy_back_QBD.Services
         public const string MotivoSinHorario = "sin horario cargado";
         public const string MotivoSinEntrada = "sin entrada hoy";
         public const string MotivoFueraDeHorario = "fuera de horario";
+        public const string MotivoDiaLibre = "día libre";
 
         /// <summary>
         /// Por qué un usuario sale INACTIVO (null si está ACTIVO o de BAJA):
@@ -131,17 +156,32 @@ namespace Proy_back_QBD.Services
             TimeOnly? horarioEntrada,
             TimeOnly? horarioSalida,
             IReadOnlyCollection<DateOnly> diasConEntrada,
+            DateTime ahoraLima) =>
+            Motivo(estadoManual, tipoId, HorarioSemanal.DeFijo(horarioEntrada, horarioSalida), diasConEntrada, ahoraLima);
+
+        /// <summary>
+        /// Igual, con el horario del día que corresponde. Hoy sin turno (y sin turno de ayer en curso): "día libre".
+        /// </summary>
+        public static string? Motivo(
+            bool estadoManual,
+            int? tipoId,
+            HorarioSemanal horario,
+            IReadOnlyCollection<DateOnly> diasConEntrada,
             DateTime ahoraLima)
         {
-            if (Calcular(estadoManual, tipoId, horarioEntrada, horarioSalida, diasConEntrada, ahoraLima) != Inactivo)
+            if (Calcular(estadoManual, tipoId, horario, diasConEntrada, ahoraLima) != Inactivo)
             {
                 return null;
             }
-            if (horarioEntrada == null || horarioSalida == null)
+            if (!horario.TieneAlgunTurno)
             {
                 return MotivoSinHorario;
             }
             DateOnly hoy = DateOnly.FromDateTime(ahoraLima);
+            if (!horario.DelDia(hoy).TieneTurno && !EnVentanaDeTurno(horario, ahoraLima))
+            {
+                return MotivoDiaLibre;
+            }
             return diasConEntrada.Contains(hoy) || diasConEntrada.Contains(hoy.AddDays(-1))
                 ? MotivoFueraDeHorario
                 : MotivoSinEntrada;
@@ -156,6 +196,18 @@ namespace Proy_back_QBD.Services
             TimeOnly? horarioEntrada,
             TimeOnly? horarioSalida,
             IReadOnlyCollection<DateOnly> diasConEntrada,
+            DateTime ahoraLima) =>
+            Calcular(estadoManual, tipoId, HorarioSemanal.DeFijo(horarioEntrada, horarioSalida), diasConEntrada, ahoraLima);
+
+        /// <summary>
+        /// Igual, con el horario del día en que empezó cada turno: el turno de hoy usa el horario de hoy
+        /// y el de ayer (si cruza la medianoche) el de ayer. Un día libre no tiene turno.
+        /// </summary>
+        public static string Calcular(
+            bool estadoManual,
+            int? tipoId,
+            HorarioSemanal horario,
+            IReadOnlyCollection<DateOnly> diasConEntrada,
             DateTime ahoraLima)
         {
             if (!estadoManual)
@@ -166,31 +218,10 @@ namespace Proy_back_QBD.Services
             {
                 return Activo;
             }
-            if (horarioEntrada == null || horarioSalida == null || diasConEntrada.Count == 0)
-            {
-                return Inactivo;
-            }
-
-            // Se mira el turno que empezó hoy y el de ayer, por si el turno cruza la medianoche.
-            DateOnly hoy = DateOnly.FromDateTime(ahoraLima);
-            foreach (DateOnly dia in new[] { hoy, hoy.AddDays(-1) })
-            {
-                if (!diasConEntrada.Contains(dia))
-                {
-                    continue;
-                }
-                DateTime entrada = dia.ToDateTime(horarioEntrada.Value);
-                DateTime salida = dia.ToDateTime(horarioSalida.Value);
-                if (salida <= entrada)
-                {
-                    salida = salida.AddDays(1);
-                }
-                if (ahoraLima >= entrada - Margen && ahoraLima <= salida + Margen)
-                {
-                    return Activo;
-                }
-            }
-            return Inactivo;
+            // Cuenta el turno (de hoy o de ayer) en cuyo día marcó su entrada
+            return diasConEntrada.Count > 0 && EnVentanaDeTurno(horario, ahoraLima, diasConEntrada)
+                ? Activo
+                : Inactivo;
         }
     }
 }

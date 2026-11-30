@@ -41,6 +41,7 @@ namespace Proy_back_QBD.Data
         public DbSet<Compra> Compras { get; set; }
         public DbSet<Asistencia> Asistencias { get; set; }
         public DbSet<CalculoPago> CalculosPago { get; set; }
+        public DbSet<UsuarioHorarioDia> UsuarioHorariosDia { get; set; }
         public DbSet<Sede> Sedes { get; set; }  // Para la tabla de secciones
         public DbSet<Persona> Personas { get; set; }  // Para la tabla de secciones
         public DbSet<Usuario> Usuarios { get; set; }  // Para la tabla de secciones
@@ -360,8 +361,13 @@ namespace Proy_back_QBD.Data
                 e.HasOne(x => x.Modificador).WithMany(x => x.UsuariosModificadas).HasForeignKey(x => x.ModificadorId);
                 e.HasOne(x => x.Persona).WithMany(x => x.Usuarios).HasForeignKey(x => x.PersonaId);
                 e.HasOne(x => x.Tipo).WithMany(x => x.Usuarios).HasForeignKey(x => x.TipoId);
+                e.HasMany(x => x.HorariosDia).WithOne(x => x.Usuario).HasForeignKey(x => x.UsuarioId).OnDelete(DeleteBehavior.Cascade);
                 e.Property(p => p.FechaCreacion).ValueGeneratedOnAdd();
                 e.Property(p => p.FechaModificacion).ValueGeneratedOnAddOrUpdate();
+            });
+            modelBuilder.Entity<UsuarioHorarioDia>(e =>
+            {
+                e.HasIndex(x => new { x.UsuarioId, x.DiaSemana }).IsUnique();
             });
 
             modelBuilder.Entity<TipoUsuario>(e =>

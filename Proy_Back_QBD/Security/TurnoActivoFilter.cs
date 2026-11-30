@@ -66,10 +66,11 @@ namespace Proy_back_QBD.Security
             }
 
             var usuario = await _context.Usuarios
-                .Where(u => u.Id == idUsuario)
-                .Select(u => new { u.Estado, u.TipoId, u.HorarioEntrada, u.HorarioSalida })
-                .FirstOrDefaultAsync();
+                .AsNoTracking()
+                .Include(u => u.HorariosDia)
+                .FirstOrDefaultAsync(u => u.Id == idUsuario);
             if (usuario == null) return null;
+            var horario = HorarioSemanal.Crear(usuario.HorarioEntrada, usuario.HorarioSalida, usuario.HorarioAlmuerzo, usuario.HorarioRegreso, usuario.HorariosDia);
 
             DateTime ahoraLima = EstadoTurno.AhoraLima();
             DateOnly hoy = DateOnly.FromDateTime(ahoraLima);
@@ -81,13 +82,14 @@ namespace Proy_back_QBD.Security
                 .Select(EstadoTurno.DiaLima)
                 .ToHashSet();
 
-            string estado = EstadoTurno.Calcular(usuario.Estado, usuario.TipoId, usuario.HorarioEntrada, usuario.HorarioSalida, dias, ahoraLima);
+            string estado = EstadoTurno.Calcular(usuario.Estado, usuario.TipoId, horario, dias, ahoraLima);
             if (estado == EstadoTurno.Activo) return null;
 
             if (estado == EstadoTurno.Baja)
                 return "Tu usuario está dado de BAJA: no puedes registrar ni modificar datos.";
-            return EstadoTurno.Motivo(usuario.Estado, usuario.TipoId, usuario.HorarioEntrada, usuario.HorarioSalida, dias, ahoraLima) switch
+            return EstadoTurno.Motivo(usuario.Estado, usuario.TipoId, horario, dias, ahoraLima) switch
             {
+                EstadoTurno.MotivoDiaLibre => "Estás INACTIVO: hoy es tu día libre según tu horario, no puedes registrar ni modificar datos.",
                 EstadoTurno.MotivoSinHorario => "Tu usuario no tiene horario cargado y figura INACTIVO: pide al administrador que registre tu horario.",
                 EstadoTurno.MotivoSinEntrada => "Estás INACTIVO: marca tu ENTRADA en Mi asistencia para poder registrar o modificar datos.",
                 _ => "Estás INACTIVO: estás fuera de tu horario de trabajo, no puedes registrar ni modificar datos."

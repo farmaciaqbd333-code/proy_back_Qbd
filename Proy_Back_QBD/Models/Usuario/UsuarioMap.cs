@@ -14,6 +14,7 @@ namespace Proy_back_QBD.Profiles
             CreateMap<UsuarioUpdateReq, Usuario>()
             .ForMember(a => a.Id, options => options.Ignore())
             .ForMember(a => a.FechaCreacion, options => options.Ignore())
+            .ForMember(a => a.HorariosDia, options => options.Ignore())
             .ForMember(a => a.CreadorId, options => options.Ignore())
             .ForMember(a => a.Tipo, options => options.Ignore())
             .ForMember(a => a.Persona, options => options.Ignore())
@@ -22,6 +23,7 @@ namespace Proy_back_QBD.Profiles
              CreateMap<UsuarioCreateReq, Usuario>()
             .ForMember(a => a.Id, options => options.Ignore())
             .ForMember(a => a.FechaCreacion, options => options.Ignore())
+            .ForMember(a => a.HorariosDia, options => options.Ignore())
             ;
             // Otros mapeos si es necesario
         }

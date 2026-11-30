@@ -18,6 +18,8 @@ namespace Proy_back_QBD.Dto.Request
         public int? CreadorId { get; set; }
         public TimeOnly? HorarioAlmuerzo { get; set; }
         public TimeOnly? HorarioRegreso { get; set; }
+        /// <summary>Horario rotativo. null = no se toca; vacío = horario fijo; con días = uno por día de la semana.</summary>
+        public List<HorarioDiaDto>? HorariosDia { get; set; }
     }
     public class UsuarioUpdateReq
     {
@@ -30,6 +32,24 @@ namespace Proy_back_QBD.Dto.Request
         public PersonaUpdateReq? Persona { get; set; }
         public string? CQFP { get; set; }
         public int? ModificadorId { get; set; }
+        public TimeOnly? HorarioAlmuerzo { get; set; }
+        public TimeOnly? HorarioRegreso { get; set; }
+        /// <summary>Horario rotativo. null = no se toca; vacío = horario fijo; con días = uno por día de la semana.</summary>
+        public List<HorarioDiaDto>? HorariosDia { get; set; }
+    }
+}
+namespace Proy_back_QBD.Dto.Request
+{
+    /// <summary>
+    /// Horario de un día de la semana (horario rotativo). Se usa al guardar y al devolver el usuario.
+    /// DiaSemana: 0 = domingo … 6 = sábado. Libre = ese día no trabaja.
+    /// </summary>
+    public class HorarioDiaDto
+    {
+        public int DiaSemana { get; set; }
+        public bool Libre { get; set; }
+        public TimeOnly? HorarioEntrada { get; set; }
+        public TimeOnly? HorarioSalida { get; set; }
         public TimeOnly? HorarioAlmuerzo { get; set; }
         public TimeOnly? HorarioRegreso { get; set; }
     }

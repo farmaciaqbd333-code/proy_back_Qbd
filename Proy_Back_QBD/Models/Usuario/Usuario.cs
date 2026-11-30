@@ -39,6 +39,9 @@ namespace Proy_back_QBD.Models
         public TimeOnly? HorarioEntrada { get; set; }  // Puede ser nulo
         [Column("horario_salida")]
         public TimeOnly? HorarioSalida { get; set; }  // Puede ser nulo
+        /// <summary>Horario rotativo: uno por día de la semana. Vacío = horario fijo (las columnas horario_*).</summary>
+        [JsonIgnore]
+        public List<UsuarioHorarioDia> HorariosDia { get; set; } = new();
         [Column("estado")]
         public bool Estado { get; set; } = true;
         [JsonIgnore]

@@ -48,6 +48,28 @@ namespace Proy_back_QBD.Data
                 }
                 try
                 {
+                    // Horario rotativo: un horario por día de la semana (0 = domingo … 6 = sábado).
+                    // Un usuario sin filas aquí sigue con su horario fijo de la tabla usuarios.
+                    db.Database.ExecuteSqlRaw(@"
+                        CREATE TABLE IF NOT EXISTS usuario_horarios_dia (
+                            id SERIAL PRIMARY KEY,
+                            usuario_id INT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+                            dia_semana INT NOT NULL CHECK (dia_semana BETWEEN 0 AND 6),
+                            libre BOOLEAN NOT NULL DEFAULT FALSE,
+                            horario_entrada TIME NULL,
+                            horario_salida TIME NULL,
+                            horario_almuerzo TIME NULL,
+                            horario_regreso TIME NULL,
+                            UNIQUE (usuario_id, dia_semana)
+                        );");
+                    Console.WriteLine("--> Base de datos: tabla usuario_horarios_dia verificada/creada.");
+                }
+                catch (Exception exHorarioDia)
+                {
+                    Console.WriteLine($"DB Auto-migration error (usuario_horarios_dia): {exHorarioDia.Message}");
+                }
+                try
+                {
                     // Datos de fórmula en las líneas de cotización (se pasan al convertirla en pedido)
                     db.Database.ExecuteSqlRaw(@"
                         ALTER TABLE IF EXISTS cotizaciones_detalle ADD COLUMN IF NOT EXISTS forma_farmaceutica text;
