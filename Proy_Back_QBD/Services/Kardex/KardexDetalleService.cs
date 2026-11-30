@@ -345,7 +345,10 @@ namespace proy_back_Qbd.Services.Kardex
                 calc.Lotes.TryGetValue(p.IdCompraInsumo, out var pi);
                 var compra = esCompra && compras.TryGetValue(-p.IdCompraInsumo, out var cc) ? cc : null;
                 var ns = p.IdNotaSalidaInsumo.HasValue && notas.TryGetValue(p.IdNotaSalidaInsumo.Value, out var nn) ? nn : null;
-                bool tieneAjuste = mayor.Conteos.Any(c => c.IdCompraInsumo == p.IdCompraInsumo && c.IdNotaSalidaInsumo == p.IdNotaSalidaInsumo);
+                // Un conteo del registro puede mover el saldo de una parte que no es la contada (p. ej. un PI recibido
+                // por varias notas de salida). Antes esa diferencia no se mostraba y el saldo no cuadraba con la fila.
+                bool tieneAjuste = mayor.Conteos.Any(c => c.IdCompraInsumo == p.IdCompraInsumo && c.IdNotaSalidaInsumo == p.IdNotaSalidaInsumo)
+                    || p.Ajustes != 0m;
 
                 var fila = new DetalleInsumoRes
                 {

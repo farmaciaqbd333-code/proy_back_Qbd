@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using proy_back_Qbd.Exceptions;
 using proy_back_Qbd.Dto.NotaSalida;
 using proy_back_Qbd.Models;
@@ -68,17 +68,13 @@ namespace Proy_back_QBD.Services.NotaSalidaService
                     ? nsInsumo.CantidadRecibida.Value
                     : (decimal?)null;
 
+                // Calcular cantidadDespachada en gramos SIN mutar la entidad (evita x1000 en cada re-confirmación).
                 decimal cantidadDespachada = cantRecibidaGramosTotal;
                 if (nsInsumo != null)
                 {
                     string nsUm = (nsInsumo.Um ?? "").Trim().ToUpper();
-                    if (nsUm == "KG" || nsUm == "KILOGRAMOS" || nsUm == "Kg")
-                    {
-                        nsInsumo.Cantidad *= 1000m;
-                        nsInsumo.Um = "G";
-                    }
-
-                    cantidadDespachada = nsInsumo.Cantidad;
+                    bool nsEsKg = nsUm == "KG" || nsUm == "KILOGRAMOS" || nsUm == "KGS" || nsUm == "KILOGRAMO";
+                    cantidadDespachada = nsInsumo.Cantidad * (nsEsKg ? 1000m : 1m);
 
                     // No se puede recibir más de lo que salió de la sede origen
                     if (cantRecibidaGramosTotal > cantidadDespachada + 0.001m)
@@ -244,6 +240,14 @@ namespace Proy_back_QBD.Services.NotaSalidaService
                 if (nsProd != null)
                 {
                     cantidadDespachada = nsProd.Cantidad;
+
+                    // No se puede recibir más de lo que salió de la sede origen
+                    if (totalRecibido > cantidadDespachada + 0.001m)
+                    {
+                        throw new BadRequestException(
+                            $"No se puede recibir más de lo enviado: enviado {cantidadDespachada:0.###}, recibido {totalRecibido:0.###}.");
+                    }
+
                     nsProd.CantidadRecibida = totalRecibido;
                     if (!string.IsNullOrWhiteSpace(obs)) nsProd.Observacion = obs;
 

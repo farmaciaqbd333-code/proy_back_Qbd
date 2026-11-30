@@ -46,10 +46,11 @@ namespace proy_back_Qbd.Services.Kardex.Ledger
         /// <summary>
         /// Cantidad de una línea de nota de salida, en gramos. Es la misma para la sede origen (salida) y la destino
         /// (entrada): si ya se recibió, lo recibido (al confirmar, lo no recibido se devuelve al origen); si no, lo despachado.
+        /// Usa EsKg() para normalizar todas las variantes de la unidad (KG, KGS, KILOGRAMO, KILOGRAMOS).
         /// </summary>
         public static decimal CantidadNotaSalida(decimal cantidad, decimal? cantidadRecibida, string? um)
         {
-            var factor = (um == "KG" || um == "KILOGRAMOS" || um == "Kg") ? 1000m : 1m;
+            var factor = EsKg(um) ? 1000m : 1m;
             return factor * (cantidadRecibida.HasValue && cantidadRecibida.Value > 0 ? cantidadRecibida.Value : cantidad);
         }
 

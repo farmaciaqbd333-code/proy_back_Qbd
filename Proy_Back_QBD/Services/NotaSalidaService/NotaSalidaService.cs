@@ -80,118 +80,17 @@ namespace Proy_back_QBD.Services.NotaSalidaService
         }
         public async Task<List<NotaSalidaListaRes>> ObtenerLista(int idSede)
         {
-            return await _context.NotaSalidas
-                .AsNoTracking()
-                .OrderByDescending(n => n.FechaCreacion)
-                .Where(w => w.IdSedeDestino == idSede)
-                .Select(n => new NotaSalidaListaRes
-                {
-                    IdNotaSalida = n.Id,
-                    Codigo = UtilFamilia.CodigoNotaSalida(n.Id),
-                    FechaCreacion = n.FechaCreacion,
-                    Destino = n.SedeDestino != null ? n.SedeDestino.Nombre ?? string.Empty : string.Empty,
-                    Origen = n.SedeOrigen != null ? n.SedeOrigen.Nombre ?? string.Empty : string.Empty,
-                    IdSedeOrigen = n.IdSedeOrigen,
-                    IdSedeDestino = n.IdSedeDestino,
-                    Responsable = n.Creador != null ? n.Creador!.Persona!.NombreCompleto! : "",
-                    Observacion = n.Observacion,
-                    Estado = (n.Estado == "RECIBIDO" || n.Estado == "RECEPCIONADO" ||
-                              n.NotaSalidaInsumos.Any(x => x.CantidadRecibida != null && x.CantidadRecibida > 0) ||
-                              n.NotaSalidaEmpaques.Any(x => x.CantidadRecibida > 0) ||
-                              n.NotaSalidaEconomatos.Any(x => x.CantidadRecibida > 0) ||
-                              n.NotaSalidaProductos.Any(x => x.CantidadRecibida > 0))
-                              ? "RECIBIDO"
-                              : "PROCESANDO",
-                    Familia = (n.NotaSalidaEmpaques.Any() && !n.NotaSalidaInsumos.Any() && !n.NotaSalidaProductos.Any() && !n.NotaSalidaEconomatos.Any())
-                              ? "ME"
-                              : (n.NotaSalidaProductos.Any() && !n.NotaSalidaInsumos.Any() && !n.NotaSalidaEmpaques.Any() && !n.NotaSalidaEconomatos.Any())
-                                  ? "PT"
-                                  : (n.NotaSalidaEconomatos.Any() && !n.NotaSalidaInsumos.Any() && !n.NotaSalidaEmpaques.Any() && !n.NotaSalidaProductos.Any())
-                                      ? "ECO"
-                                      : (n.NotaSalidaInsumos.Any() && !n.NotaSalidaEmpaques.Any() && !n.NotaSalidaProductos.Any() && !n.NotaSalidaEconomatos.Any())
-                                          ? "MP"
-                                          : (n.NotaSalidaEmpaques.Any() && n.NotaSalidaInsumos.Any())
-                                              ? "MP, ME"
-                                              : (n.NotaSalidaEmpaques.Any() ? "ME" : (n.NotaSalidaProductos.Any() ? "PT" : (n.NotaSalidaEconomatos.Any() ? "ECO" : "MP")))
-                })
-                .ToListAsync();
+            return await ListarCabeceras(_context.NotaSalidas.Where(w => w.IdSedeDestino == idSede));
         }
 
         public async Task<List<NotaSalidaListaRes>> ObtenerListaPorSedeOrigen(int idSedeOrigen)
         {
-            return await _context.NotaSalidas
-                .AsNoTracking()
-                .OrderByDescending(n => n.FechaCreacion)
-                .Where(w => w.IdSedeOrigen == idSedeOrigen)
-                .Select(n => new NotaSalidaListaRes
-                {
-                    IdNotaSalida = n.Id,
-                    Codigo = UtilFamilia.CodigoNotaSalida(n.Id),
-                    FechaCreacion = n.FechaCreacion,
-                    Destino = n.SedeDestino != null ? n.SedeDestino.Nombre ?? string.Empty : string.Empty,
-                    Origen = n.SedeOrigen != null ? n.SedeOrigen.Nombre ?? string.Empty : string.Empty,
-                    IdSedeOrigen = n.IdSedeOrigen,
-                    IdSedeDestino = n.IdSedeDestino,
-                    Responsable = n.Creador != null ? n.Creador!.Persona!.NombreCompleto! : "",
-                    Observacion = n.Observacion,
-                    Estado = (n.Estado == "RECIBIDO" || n.Estado == "RECEPCIONADO" ||
-                              n.NotaSalidaInsumos.Any(x => x.CantidadRecibida != null && x.CantidadRecibida > 0) ||
-                              n.NotaSalidaEmpaques.Any(x => x.CantidadRecibida > 0) ||
-                              n.NotaSalidaEconomatos.Any(x => x.CantidadRecibida > 0) ||
-                              n.NotaSalidaProductos.Any(x => x.CantidadRecibida > 0))
-                              ? "RECIBIDO"
-                              : "PROCESANDO",
-                    Familia = (n.NotaSalidaEmpaques.Any() && !n.NotaSalidaInsumos.Any() && !n.NotaSalidaProductos.Any() && !n.NotaSalidaEconomatos.Any())
-                              ? "ME"
-                              : (n.NotaSalidaProductos.Any() && !n.NotaSalidaInsumos.Any() && !n.NotaSalidaEmpaques.Any() && !n.NotaSalidaEconomatos.Any())
-                                  ? "PT"
-                                  : (n.NotaSalidaEconomatos.Any() && !n.NotaSalidaInsumos.Any() && !n.NotaSalidaEmpaques.Any() && !n.NotaSalidaProductos.Any())
-                                      ? "ECO"
-                                      : (n.NotaSalidaInsumos.Any() && !n.NotaSalidaEmpaques.Any() && !n.NotaSalidaProductos.Any() && !n.NotaSalidaEconomatos.Any())
-                                          ? "MP"
-                                          : (n.NotaSalidaEmpaques.Any() && n.NotaSalidaInsumos.Any())
-                                              ? "MP, ME"
-                                              : (n.NotaSalidaEmpaques.Any() ? "ME" : (n.NotaSalidaProductos.Any() ? "PT" : (n.NotaSalidaEconomatos.Any() ? "ECO" : "MP")))
-                })
-                .ToListAsync();
+            return await ListarCabeceras(_context.NotaSalidas.Where(w => w.IdSedeOrigen == idSedeOrigen));
         }
 
         public async Task<NotaSalidaListaRes?> ObtenerPorId(int id)
         {
-            return await _context.NotaSalidas
-                .AsNoTracking()
-                .Where(w => w.Id == id)
-                .Select(n => new NotaSalidaListaRes
-                {
-                    IdNotaSalida = n.Id,
-                    Codigo = UtilFamilia.CodigoNotaSalida(n.Id),
-                    FechaCreacion = n.FechaCreacion,
-                    Destino = n.SedeDestino != null ? n.SedeDestino.Nombre ?? string.Empty : string.Empty,
-                    Origen = n.SedeOrigen != null ? n.SedeOrigen.Nombre ?? string.Empty : string.Empty,
-                    IdSedeOrigen = n.IdSedeOrigen,
-                    IdSedeDestino = n.IdSedeDestino,
-                    Responsable = n.Creador != null ? n.Creador!.Persona!.NombreCompleto! : "",
-                    Observacion = n.Observacion,
-                    Estado = (n.Estado == "RECIBIDO" || n.Estado == "RECEPCIONADO" ||
-                              n.NotaSalidaInsumos.Any(x => x.CantidadRecibida != null && x.CantidadRecibida > 0) ||
-                              n.NotaSalidaEmpaques.Any(x => x.CantidadRecibida > 0) ||
-                              n.NotaSalidaEconomatos.Any(x => x.CantidadRecibida > 0) ||
-                              n.NotaSalidaProductos.Any(x => x.CantidadRecibida > 0))
-                              ? "RECIBIDO"
-                              : "PROCESANDO",
-                    Familia = (n.NotaSalidaEmpaques.Any() && !n.NotaSalidaInsumos.Any() && !n.NotaSalidaProductos.Any() && !n.NotaSalidaEconomatos.Any())
-                              ? "ME"
-                              : (n.NotaSalidaProductos.Any() && !n.NotaSalidaInsumos.Any() && !n.NotaSalidaEmpaques.Any() && !n.NotaSalidaEconomatos.Any())
-                                  ? "PT"
-                                  : (n.NotaSalidaEconomatos.Any() && !n.NotaSalidaInsumos.Any() && !n.NotaSalidaEmpaques.Any() && !n.NotaSalidaProductos.Any())
-                                      ? "ECO"
-                                      : (n.NotaSalidaInsumos.Any() && !n.NotaSalidaEmpaques.Any() && !n.NotaSalidaProductos.Any() && !n.NotaSalidaEconomatos.Any())
-                                          ? "MP"
-                                          : (n.NotaSalidaEmpaques.Any() && n.NotaSalidaInsumos.Any())
-                                              ? "MP, ME"
-                                              : (n.NotaSalidaEmpaques.Any() ? "ME" : (n.NotaSalidaProductos.Any() ? "PT" : (n.NotaSalidaEconomatos.Any() ? "ECO" : "MP")))
-                })
-                .FirstOrDefaultAsync();
+            return (await ListarCabeceras(_context.NotaSalidas.Where(w => w.Id == id))).FirstOrDefault();
         }
         public async Task Actualizar(int id, CreateReq request)
         {

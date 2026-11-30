@@ -126,8 +126,17 @@ namespace Proy_back_QBD.Service.AjusteService.Familias
                 if (esProductoIntermedio)
                 {
                     stockInsumo = await stockSede.Where(w => w.IdProductoIntermedio == idRegistro).OrderBy(w => w.Id).FirstOrDefaultAsync();
+                    // Por compra solo si es la compra de un insumo PI. Un PI elaborado en otra sede (recibido por nota de
+                    // salida) no tiene fila con su id en esta sede, y antes se tomaba cualquier compra de MP con el mismo
+                    // número de id: el ajuste del PI quedaba en otro producto.
+                    stockInsumo ??= await stockSede
+                        .Where(w => w.IdCompraInsumo == idRegistro && w.CompraInsumo != null && w.CompraInsumo.Insumo != null && w.CompraInsumo.Insumo.Clasificacion == "PI")
+                        .OrderBy(w => w.Id).FirstOrDefaultAsync();
                 }
-                stockInsumo ??= await stockSede.Where(w => w.IdCompraInsumo == idRegistro).OrderBy(w => w.Id).FirstOrDefaultAsync();
+                else
+                {
+                    stockInsumo = await stockSede.Where(w => w.IdCompraInsumo == idRegistro).OrderBy(w => w.Id).FirstOrDefaultAsync();
+                }
 
                 if (stockInsumo == null)
                 {

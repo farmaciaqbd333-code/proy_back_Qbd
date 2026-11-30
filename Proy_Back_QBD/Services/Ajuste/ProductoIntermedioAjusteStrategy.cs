@@ -68,8 +68,10 @@ namespace Proy_back_QBD.Service.AjusteService.Familias
                 var ajustesDePI = ajustesPorPI.ContainsKey(s.Id) ? ajustesPorPI[s.Id] : (s.StockInsumo?.AjusteInsumos?.ToList() ?? new List<AjusteInsumo>());
                 var ultimoAjuste = ajustesDePI.FirstOrDefault();
 
-                // Lote elaborado: su parte de elaboración (y los ajustes sobre ella), sin las notas de salida recibidas
-                var partesPi = PartesDe(s.IdInsumo).Where(p => p.IdCompraInsumo == s.Id && p.IdNotaSalidaInsumo == null).ToList();
+                // Saldo de TODO el registro en la sede (elaboración y, si las hubiera, notas de salida recibidas de él):
+                // el ajuste es un conteo físico del registro completo (ver KardexLedger), así que la fila debe mostrar
+                // el total del registro, una sola vez.
+                var partesPi = PartesDe(s.IdInsumo).Where(p => p.IdCompraInsumo == s.Id).ToList();
                 decimal saldo = partesPi.Sum(p => p.Saldo);
                 decimal baja = partesPi.Sum(p => p.Baja);
                 string observacionAjuste = ultimoAjuste?.Observacion ?? "";
@@ -114,32 +116,46 @@ namespace Proy_back_QBD.Service.AjusteService.Familias
 
             var nsiIds = notasSalidaDestinoPI.Select(n => n.Id).ToList();
 
+            // Filas de stock de la sede de esas recepciones (para la observación del último ajuste)
             var stockNSList = await _context.StockInsumos
                 .Include(s => s.AjusteInsumos)
                 .Where(s => s.IdSede == idSede && s.IdNotaSalidaInsumo.HasValue && nsiIds.Contains(s.IdNotaSalidaInsumo.Value))
                 .ToListAsync();
 
-            var stockNSDict = stockNSList.ToDictionary(s => s.IdNotaSalidaInsumo!.Value, s => s);
+            // Una fila por registro PI (como en MP), no una por cada nota de salida recibida.
+            // El ajuste se guarda contra el registro y el libro mayor lo aplica como conteo de TODO el registro; si la
+            // lista mostraba una fila por nota (con el saldo de esa nota), contar una fila borraba lo recibido por las
+            // demás notas del mismo registro (p. ej. contar 0 en la fila de NT288 dejaba en 0 también NT304…NT442).
+            var registrosNs = notasSalidaDestinoPI
+                .Select(nsi => new { Nsi = nsi, IdPi = piDeNs.TryGetValue(nsi.Id, out var idPi) ? idPi : 0 })
+                .Where(x => x.IdPi > 0 && piById.ContainsKey(x.IdPi) && !piIds.Contains(x.IdPi))
+                .GroupBy(x => x.IdPi)
+                .ToList();
 
-            foreach (var nsi in notasSalidaDestinoPI)
+            // Ajustes guardados contra el registro (fila de stock del PI en la sede, sin nota de salida)
+            var idsRegistrosNs = registrosNs.Select(g => (int?)g.Key).ToList();
+            var ajustesRegistroNs = (await _context.StockInsumos.AsNoTracking()
+                    .Include(s => s.AjusteInsumos)
+                    .Where(s => s.IdSede == idSede && s.IdNotaSalidaInsumo == null && idsRegistrosNs.Contains(s.IdProductoIntermedio))
+                    .ToListAsync())
+                .GroupBy(s => s.IdProductoIntermedio!.Value)
+                .ToDictionary(g => g.Key, g => g.SelectMany(s => s.AjusteInsumos ?? new List<AjusteInsumo>()).ToList());
+
+            foreach (var grupo in registrosNs)
             {
-                ProductoIntermedio? piRef = piDeNs.TryGetValue(nsi.Id, out var idPi) && piById.TryGetValue(idPi, out var pr) ? pr : null;
-                if (piRef == null) continue;
-                stockNSDict.TryGetValue(nsi.Id, out var stockNS);
+                var piRef = piById[grupo.Key];
+                var idsNsRegistro = grupo.Select(x => x.Nsi.Id).ToHashSet();
 
-                decimal cantRecibida = ((nsi.Um == "KG" || nsi.Um == "KILOGRAMOS" || nsi.Um == "Kg") ? 1000m : 1m) *
-                    ((nsi.CantidadRecibida.HasValue && nsi.CantidadRecibida.Value > 0) ? nsi.CantidadRecibida.Value : nsi.Cantidad);
+                var ultimoAjusteNS = stockNSList
+                    .Where(s => idsNsRegistro.Contains(s.IdNotaSalidaInsumo!.Value))
+                    .SelectMany(s => s.AjusteInsumos ?? new List<AjusteInsumo>())
+                    .Concat(ajustesRegistroNs.TryGetValue(piRef.Id, out var ajPi) ? ajPi : new List<AjusteInsumo>())
+                    .OrderByDescending(a => a.FechaCreacion)
+                    .FirstOrDefault();
 
-                var ajustesNS = stockNS?.AjusteInsumos?.OrderByDescending(a => a.FechaCreacion).ToList() ?? new List<AjusteInsumo>();
-                var ultimoAjusteNS = ajustesNS.FirstOrDefault();
-
-                var partesNs = PartesDe(piRef.IdInsumo).Where(p => p.IdNotaSalidaInsumo == nsi.Id).ToList();
-                decimal saldo = partesNs.Sum(p => p.Saldo);
-                decimal baja = partesNs.Sum(p => p.Baja);
-                string observacionAjuste = ultimoAjusteNS?.Observacion ?? "";
-
-                DateTime? fechaFab = piRef.FechaEmision ?? piRef.FechaCreacion;
-                DateTime? fechaVcto = piRef.FechaVencimiento;
+                var partesRegistro = PartesDe(piRef.IdInsumo).Where(p => p.IdCompraInsumo == piRef.Id).ToList();
+                decimal saldo = partesRegistro.Sum(p => p.Saldo);
+                decimal baja = partesRegistro.Sum(p => p.Baja);
 
                 resultado.Add(new TablaAjustesRes
                 {
@@ -147,13 +163,13 @@ namespace Proy_back_QBD.Service.AjusteService.Familias
                     IdCompraFamilia = piRef.Id,
                     Registro = "PI" + Alfanumerico.ConvertToBase36(piRef.Id),
                     Descripcion = piRef.Insumo?.Descripcion ?? "",
-                    Lote = nsi.Lote ?? piRef.Lote ?? "",
+                    Lote = piRef.Lote ?? grupo.Select(x => x.Nsi.Lote).FirstOrDefault(l => !string.IsNullOrWhiteSpace(l)) ?? "",
                     Saldo = saldo,
                     Baja = baja,
-                    FechaFabricacion = fechaFab,
-                    FechaVencimiento = fechaVcto,
+                    FechaFabricacion = piRef.FechaEmision ?? piRef.FechaCreacion,
+                    FechaVencimiento = piRef.FechaVencimiento,
                     Clasificacion = "PI",
-                    Observacion = observacionAjuste
+                    Observacion = ultimoAjusteNS?.Observacion ?? ""
                 });
             }
 
