@@ -127,6 +127,42 @@ public class NotaSalidaPiRecepcionTests
     }
 
     /// <summary>
+    /// Caso real Puno (PIA650, ácido salicílico): conteo en 0 a las 09:46 y luego NT441 (11:05) y NT446 (12:29).
+    /// Las fechas de la BD llegan en hora local; la del ajuste se pasaba a UTC (+5 h = 14:46) y el conteo
+    /// anulaba también lo recibido después. Lo recibido después del conteo debe quedar.
+    /// </summary>
+    [Fact]
+    public async Task Conteo_NoAnulaLoRecibidoDespues_MismoDia()
+    {
+        using var ctx = await PiRecibidoPorTresNotas(); // 4,500 g recibidos hasta el 20/11
+        var dia = new DateTime(2026, 11, 30);
+        ctx.StockInsumos.Add(new StockInsumo { Id = 50, IdProductoIntermedio = 900, IdSede = Puno, Tipo = "PI", StockDisponible = 0, UnidadMedida = "G" });
+        var horaConteo = dia.AddHours(9).AddMinutes(46); // hora local, como la registra el usuario
+        ctx.AjusteInsumos.Add(new AjusteInsumo
+        {
+            Id = 50, IdStockInsumo = 50, StockAnterior = 4500, StockNuevo = 0, Ajuste = -4500, IdCreador = 1,
+            FechaCreacion = new DateTimeOffset(horaConteo, TimeZoneInfo.Local.GetUtcOffset(horaConteo)), Observacion = "conteo"
+        });
+        foreach (var (idNs, cant, hora) in new[] { (441, 100m, dia.AddHours(11).AddMinutes(5)), (446, 1m, dia.AddHours(12).AddMinutes(29)) })
+        {
+            ctx.NotaSalidas.Add(new NotaSalida
+            {
+                Id = idNs, IdSedeOrigen = Central, IdSedeDestino = Puno, Estado = "RECIBIDO", IdCreador = 1,
+                FechaSalida = dia, FechaCreacion = hora, FechaRecepcion = hora
+            });
+            ctx.NotaSalidaInsumos.Add(new NotaSalidaInsumo
+            {
+                Id = idNs, IdNotaSalida = idNs, IdProductoIntermedio = 900, Lote = "PI-26081401", Cantidad = cant, CantidadRecibida = cant, Um = "G", IdCreador = 1
+            });
+        }
+        await ctx.SaveChangesAsync();
+
+        var lista = await new ProductoIntermedioStockStrategy(ctx, NullLogger<ProductoIntermedioStockStrategy>.Instance).ObtenerStock(Puno);
+
+        Assert.Equal(101m, Assert.Single(lista).Stock); // antes 0
+    }
+
+    /// <summary>
     /// Gestión de Inv./Ajuste debe mostrar UNA fila por registro con el saldo de todo el registro: el ajuste se guarda
     /// contra el registro y cuenta para todo él. Antes había una fila por nota recibida (500, 2000, 2000) y contar
     /// 0 en la de 500 dejaba en 0 el registro entero (como pasó con NT288 en Puno).

@@ -127,7 +127,9 @@ namespace proy_back_Qbd.Services.Kardex.Ledger
                     Id = a.Id,
                     IdCompraInsumo = a.IdCompra,
                     IdNotaSalidaInsumo = a.IdNotaSalidaProducto,
-                    Fecha = a.FechaCreacion.HasValue ? a.FechaCreacion.Value.UtcDateTime : (DateTime?)null,
+                    // Hora local (Lima), igual que las demás fechas que llegan de la BD (EnableLegacyTimestampBehavior). Con
+                    // UtcDateTime el ajuste quedaba 5 h después y anulaba lo recibido o consumido en esas 5 h.
+                    Fecha = a.FechaCreacion.HasValue ? a.FechaCreacion.Value.LocalDateTime : (DateTime?)null,
                     StockContado = a.StockNuevo,
                     AjusteRegistrado = a.Ajuste
                 });
