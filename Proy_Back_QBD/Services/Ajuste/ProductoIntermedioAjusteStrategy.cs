@@ -6,6 +6,7 @@ using proy_back_Qbd.Models.Ajuste;
 using proy_back_Qbd.Models.Ajuste.request;
 using proy_back_Qbd.Models.Ajuste.response;
 using proy_back_Qbd.Util;
+using proy_back_Qbd.Services.Kardex;
 using proy_back_Qbd.Services.Kardex.Ledger;
 using proy_back_Qbd.Util.Familias;
 using Proy_back_QBD.Data;
@@ -181,7 +182,7 @@ namespace Proy_back_QBD.Service.AjusteService.Familias
                     .ThenInclude(si => si.AjusteInsumos)
                 .Include(ci => ci.NotaSalidaInsumos)
                     .ThenInclude(nsi => nsi.NotaSalida)
-                .Where(ci => ci.Insumo != null && ci.Insumo.Clasificacion == "PI" &&
+                .Where(ci => ci.Insumo != null && InsumosPi.Query(_context).Any(i => i.Id == ci.IdInsumo) &&
                     ((ci.Compra != null && ci.Compra.IdSede == idSede && (idSede == 15 || ci.Compra.FechaLab != null)) ||
                      ci.NotaSalidaInsumos.Any(nsi => nsi.NotaSalida != null && nsi.NotaSalida.IdSedeDestino == idSede &&
                         (nsi.NotaSalida.Estado == "RECIBIDO" || nsi.NotaSalida.Estado == "RECEPCIONADO" || nsi.NotaSalida.FechaRecepcion != null || (nsi.CantidadRecibida.HasValue && nsi.CantidadRecibida.Value > 0)))))

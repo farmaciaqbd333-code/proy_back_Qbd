@@ -31,8 +31,8 @@ namespace proy_back_Qbd.Services.Kardex.Stock
 
         public async Task<List<StockRes>> ObtenerStock(int idSede)
         {
-            var insumos = await _context.Insumos.AsNoTracking()
-                .Where(i => i.Clasificacion == "PI")
+            // Mismo criterio de "es PI" que el maestro de PI (ver InsumosPi)
+            var insumos = await InsumosPi.Query(_context).AsNoTracking()
                 .ToListAsync();
 
             var insumoIds = insumos.Select(i => i.Id).ToList();

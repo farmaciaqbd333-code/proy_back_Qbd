@@ -88,8 +88,8 @@ namespace proy_back_Qbd.Services.Kardex.Ledger
         public async Task<ResultadoPi> CalcularAsync(int idSede, ICollection<int>? insumoIds, DateTime? ahora = null)
         {
             var momento = ahora ?? DateTime.UtcNow;
-            List<int> ids = insumoIds?.ToList() ?? await _context.Insumos.AsNoTracking()
-                .Where(i => i.Clasificacion == "PI").Select(i => i.Id).ToListAsync();
+            List<int> ids = insumoIds?.ToList() ?? await InsumosPi.Query(_context).AsNoTracking()
+                .Select(i => i.Id).ToListAsync();
 
             // Todos los lotes elaborados de estos insumos (en cualquier sede): sirven para ubicar las notas de salida por lote
             var lotes = await _context.ProductosIntermedios.AsNoTracking()

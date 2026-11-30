@@ -93,6 +93,40 @@ public class NotaSalidaPiRecepcionTests
     }
 
     /// <summary>
+    /// Caso NT446: "B- SYNDET GEL LIMPIADOR FACIAL" (PI-QbD-0109) tiene Tipo "PI-F%" pero su clasificación no es "PI".
+    /// El maestro de PI lo deja elaborar y enviar, pero Stock PI solo miraba Clasificacion == "PI": en Puno no aparecía
+    /// y lo recibido no sumaba en ningún lado.
+    /// </summary>
+    [Fact]
+    public async Task StockPi_PiConTipoPiPeroClasificacionMp_ApareceYSumaEnDestino()
+    {
+        using var ctx = await PiRecibidoPorTresNotas();
+        ctx.Insumos.Add(new Insumo { Id = 109, Descripcion = "B- SYNDET GEL LIMPIADOR FACIAL", UnidadMedida = "G", FactorCorreccion = "1", Clasificacion = "MP", Tipo = "PI-F%" });
+        ctx.ProductosIntermedios.Add(new ProductoIntermedio
+        {
+            Id = 950, Lote = "PI-26112801", IdInsumo = 109, LoteEstandar = 100, LoteEstTotal = 100, Um = "G", IdSede = Central, IdCreador = 1,
+            FechaCreacion = new DateTime(2026, 11, 28), FechaVencimiento = DateTime.UtcNow.AddYears(1)
+        });
+        ctx.NotaSalidas.Add(new NotaSalida
+        {
+            Id = 446, IdSedeOrigen = Central, IdSedeDestino = Puno, Estado = "RECIBIDO", IdCreador = 1,
+            FechaSalida = new DateTime(2026, 11, 30), FechaCreacion = new DateTime(2026, 11, 30), FechaRecepcion = new DateTime(2026, 11, 30, 15, 0, 0)
+        });
+        ctx.NotaSalidaInsumos.Add(new NotaSalidaInsumo
+        {
+            Id = 446, IdNotaSalida = 446, IdProductoIntermedio = 950, Lote = "PI-26112801", Cantidad = 10, CantidadRecibida = 10, Um = "G", IdCreador = 1
+        });
+        await ctx.SaveChangesAsync();
+
+        var stockPi = await new ProductoIntermedioStockStrategy(ctx, NullLogger<ProductoIntermedioStockStrategy>.Instance).ObtenerStock(Puno);
+        var fila = Assert.Single(stockPi, f => f.Descripcion == "B- SYNDET GEL LIMPIADOR FACIAL");
+        Assert.Equal(10m, fila.Stock);
+
+        var stockMp = await new MateriaPrimaStockStrategy(ctx, NullLogger<MateriaPrimaStockStrategy>.Instance).ObtenerStock(Puno);
+        Assert.DoesNotContain(stockMp, f => f.Descripcion == "B- SYNDET GEL LIMPIADOR FACIAL");
+    }
+
+    /// <summary>
     /// Gestión de Inv./Ajuste debe mostrar UNA fila por registro con el saldo de todo el registro: el ajuste se guarda
     /// contra el registro y cuenta para todo él. Antes había una fila por nota recibida (500, 2000, 2000) y contar
     /// 0 en la de 500 dejaba en 0 el registro entero (como pasó con NT288 en Puno).

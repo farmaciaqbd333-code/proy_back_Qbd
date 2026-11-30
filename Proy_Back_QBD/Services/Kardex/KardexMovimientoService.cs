@@ -116,7 +116,7 @@ namespace proy_back_Qbd.Services.Kardex
             var resultado = await ObtenerSalidasInsumoBase(idInsumo, idSede);
             if (!resultado.Any() && string.IsNullOrEmpty(fam))
             {
-                if (await _context.Insumos.AnyAsync(i => i.Id == idInsumo && i.Clasificacion == "PI"))
+                if (await InsumosPi.Query(_context).AnyAsync(i => i.Id == idInsumo))
                 {
                     return await ObtenerSalidasPI(idInsumo, idSede);
                 }

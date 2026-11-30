@@ -6,6 +6,7 @@ using proy_back_Qbd.Models.Ajuste;
 using proy_back_Qbd.Models.Ajuste.request;
 using proy_back_Qbd.Models.Ajuste.response;
 using proy_back_Qbd.Util;
+using proy_back_Qbd.Services.Kardex;
 using proy_back_Qbd.Services.Kardex.Ledger;
 using proy_back_Qbd.Util.Familias;
 using Proy_back_QBD.Data;
@@ -130,7 +131,7 @@ namespace Proy_back_QBD.Service.AjusteService.Familias
                     // salida) no tiene fila con su id en esta sede, y antes se tomaba cualquier compra de MP con el mismo
                     // número de id: el ajuste del PI quedaba en otro producto.
                     stockInsumo ??= await stockSede
-                        .Where(w => w.IdCompraInsumo == idRegistro && w.CompraInsumo != null && w.CompraInsumo.Insumo != null && w.CompraInsumo.Insumo.Clasificacion == "PI")
+                        .Where(w => w.IdCompraInsumo == idRegistro && w.CompraInsumo != null && InsumosPi.Query(_context).Any(i => i.Id == w.CompraInsumo.IdInsumo))
                         .OrderBy(w => w.Id).FirstOrDefaultAsync();
                 }
                 else
