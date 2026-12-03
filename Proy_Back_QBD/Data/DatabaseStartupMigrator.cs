@@ -308,6 +308,16 @@ namespace Proy_back_QBD.Data
                         );
                         CREATE UNIQUE INDEX IF NOT EXISTS ux_lpavs_producto_sede ON lista_precios_av_sede(lista_precio_id, sede_id);
                         CREATE INDEX IF NOT EXISTS idx_lpavs_sede ON lista_precios_av_sede(sede_id);
+
+                        -- Productos enviados a cada sede (CENTRAL ve todos; las demás sedes solo los enviados).
+                        CREATE TABLE IF NOT EXISTS lista_precios_av_disponible (
+                            id SERIAL PRIMARY KEY,
+                            lista_precio_id INT NOT NULL REFERENCES lista_precios_av(id),
+                            sede_id INT NOT NULL,
+                            fecha_creacion TIMESTAMP NOT NULL DEFAULT NOW()
+                        );
+                        CREATE UNIQUE INDEX IF NOT EXISTS ux_lpavd_producto_sede ON lista_precios_av_disponible(lista_precio_id, sede_id);
+                        CREATE INDEX IF NOT EXISTS idx_lpavd_sede ON lista_precios_av_disponible(sede_id);
                     ");
 
                     // QUITADO: la carga automática de datos (SQL/lista_precios_av.sql) cuando la tabla estaba vacía.

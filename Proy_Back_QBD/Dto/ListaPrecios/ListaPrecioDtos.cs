@@ -31,6 +31,11 @@ namespace Proy_back_QBD.Dto.ListaPrecios
     {
         public int? Fila { get; set; }
         public int? Id { get; set; }
+        /// <summary>
+        /// Columna ENVIAR A SEDES del Excel: nombres de sedes separados por coma (p. ej. "TACNA, PUNO") o "TODAS".
+        /// El producto se agrega a esas sedes (no se quita de las que ya lo tienen).
+        /// </summary>
+        public string? EnviarSedes { get; set; }
     }
 
     /// <summary>Importación masiva desde Excel.</summary>
@@ -47,7 +52,7 @@ namespace Proy_back_QBD.Dto.ListaPrecios
     public record EspecialidadConteoRes(string Especialidad, int Total);
 
     /// <summary>Resultado de la importación desde Excel.</summary>
-    public record ListaPrecioImportRes(int Creados, int Actualizados, int SinCambios, List<string> Errores, string Message);
+    public record ListaPrecioImportRes(int Creados, int Actualizados, int SinCambios, List<string> Errores, string Message, int EnviosASedes = 0);
 }
 
 namespace Proy_back_QBD.Dto.ListaPrecios

@@ -9,7 +9,7 @@ namespace proy_back_Qbd.Services.Interfaces
     {
         Task<List<ListaPrecio>> Listar(string? search, string? especialidad, int? take, string? categoria, int? sedeId = null);
         Task<List<EspecialidadConteoRes>> Especialidades();
-        Task<ListaPrecio> Crear(ListaPrecioReq request);
+        Task<ListaPrecio> Crear(ListaPrecioReq request, int? sedeId = null);
         Task<ListaPrecio> Actualizar(int id, ListaPrecioReq request, int? sedeId = null, bool todasLasSedes = false);
         Task Eliminar(int id);
         Task<ListaPrecioImportRes> Importar(ListaPrecioImportReq request);

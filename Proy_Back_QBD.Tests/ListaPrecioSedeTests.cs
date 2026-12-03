@@ -18,6 +18,10 @@ public class ListaPrecioSedeTests
         ctx.ListaPrecios.AddRange(
             new ListaPrecio { Id = 1, Producto = "ABLANDADOR 20 ML", CodigoA = "A001", PrecioA = 27m, PrecioB = 30m, PrecioC = 54m },
             new ListaPrecio { Id = 2, Producto = "ACICLOVIR 120 G", CodigoA = "A002", PrecioA = 65m, PrecioB = 70m, PrecioC = 150m });
+        // Los dos productos ya fueron enviados a PUNO y JULIACA (CENTRAL ve todo sin envío).
+        foreach (var sede in new[] { 2, 3 })
+            foreach (var prod in new[] { 1, 2 })
+                ctx.ListaPreciosDisponible.Add(new ListaPrecioDisponible { ListaPrecioId = prod, SedeId = sede });
         await ctx.SaveChangesAsync();
         return ctx;
     }
@@ -110,7 +114,82 @@ public class ListaPrecioSedeTests
         var juliaca = await s.Listar(null, null, null, null, sedeId: 3);
         Assert.Equal(29m, puno.Single(p => p.Id == 1).PrecioA);
         Assert.Equal(27m, juliaca.Single(p => p.Id == 1).PrecioA);
-        Assert.Equal(10m, juliaca.Single(p => p.CodigoA == "A003").PrecioA); // nuevo: su precio es el general
+        Assert.Equal(10m, puno.Single(p => p.CodigoA == "A003").PrecioA); // nuevo: su precio es el general
+        Assert.DoesNotContain(juliaca, p => p.CodigoA == "A003");          // creado desde PUNO: solo queda en PUNO
+    }
+
+    // ===================== Productos por sede (envío desde Excel) =====================
+
+    [Fact]
+    public async Task SedeSinEnvios_NoVeProductos_CentralVeTodos()
+    {
+        var ctx = await Datos();
+        ctx.Sedes.Add(new Sede { Id = 4, Nombre = "TACNA" });
+        await ctx.SaveChangesAsync();
+        var s = new ListaPrecioService(ctx);
+
+        Assert.Empty(await s.Listar(null, null, null, null, sedeId: 4));
+        var central = await s.Listar(null, null, null, null, sedeId: 1);
+        Assert.Equal(2, central.Count);
+        Assert.Equal(new[] { "JULIACA", "PUNO" }, central.Single(p => p.Id == 1).Sedes);
+    }
+
+    [Fact]
+    public async Task Importar_EnviarASedes_AgregaElProductoALasSedes()
+    {
+        var ctx = await Datos();
+        ctx.Sedes.AddRange(new Sede { Id = 4, Nombre = "TACNA" }, new Sede { Id = 5, Nombre = "AREQUIPA - CAYMA" });
+        await ctx.SaveChangesAsync();
+        var s = new ListaPrecioService(ctx);
+
+        var res = await s.Importar(new ListaPrecioImportReq
+        {
+            SedeId = 1,
+            Filas = new()
+            {
+                new ListaPrecioImportFila { Id = 1, Producto = "ABLANDADOR 20 ML", CodigoA = "A001", PrecioA = 27m, PrecioB = 30m, PrecioC = 54m, EnviarSedes = "tácna, cayma" },
+                new ListaPrecioImportFila { Producto = "NUEVO", CodigoA = "A003", PrecioA = 10m, EnviarSedes = "TACNA; CENTRAL" },
+                new ListaPrecioImportFila { Id = 2, Producto = "ACICLOVIR 120 G", CodigoA = "A002", PrecioA = 65m, PrecioB = 70m, PrecioC = 150m, EnviarSedes = "LIMA" },
+            },
+        });
+
+        Assert.Equal(3, res.EnviosASedes);
+        Assert.Single(res.Errores);
+        Assert.Contains("LIMA", res.Errores[0]);
+        var tacna = await s.Listar(null, null, null, null, sedeId: 4);
+        Assert.Equal(new[] { "A001", "A003" }, tacna.Select(p => p.CodigoA).OrderBy(c => c));
+        Assert.Equal(27m, tacna.Single(p => p.Id == 1).PrecioA);
+        Assert.Single(await s.Listar(null, null, null, null, sedeId: 5));
+        Assert.Equal(3, (await s.Listar(null, null, null, null, sedeId: 1)).Count);
+    }
+
+    [Fact]
+    public async Task Importar_EnviarATodas_YRepetirNoDuplica()
+    {
+        var ctx = await Datos();
+        ctx.Sedes.Add(new Sede { Id = 4, Nombre = "TACNA" });
+        await ctx.SaveChangesAsync();
+        var s = new ListaPrecioService(ctx);
+        var req = new ListaPrecioImportReq
+        {
+            SedeId = 1,
+            Filas = new() { new ListaPrecioImportFila { Id = 1, Producto = "ABLANDADOR 20 ML", CodigoA = "A001", PrecioA = 27m, PrecioB = 30m, PrecioC = 54m, EnviarSedes = "TODAS" } },
+        };
+
+        Assert.Equal(1, (await s.Importar(req)).EnviosASedes); // PUNO y JULIACA ya lo tenían: solo falta TACNA
+        Assert.Equal(0, (await s.Importar(req)).EnviosASedes);
+        Assert.Equal(5, ctx.ListaPreciosDisponible.Count()); // 4 iniciales + TACNA
+    }
+
+    [Fact]
+    public async Task Crear_DesdeSedeNoCentral_QuedaEnEsaSede()
+    {
+        var ctx = await Datos();
+        var s = new ListaPrecioService(ctx);
+        var nuevo = await s.Crear(new ListaPrecioReq { Producto = "NUEVO", CodigoA = "A009", PrecioA = 5m }, sedeId: 2);
+
+        Assert.Contains(await s.Listar(null, null, null, null, sedeId: 2), p => p.Id == nuevo.Id);
+        Assert.DoesNotContain(await s.Listar(null, null, null, null, sedeId: 3), p => p.Id == nuevo.Id);
     }
 
     [Fact]

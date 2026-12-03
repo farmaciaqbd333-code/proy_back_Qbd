@@ -13,6 +13,8 @@ namespace proy_back_Qbd.Services
     /// S (precio P), A (MED), B (TERC) y C (PUB).
     /// Precios POR SEDE: cada sede puede tener su propio precio (lista_precios_av_sede); mientras no lo tenga,
     /// usa el precio general del producto. Los datos del producto son los mismos en todas las sedes.
+    /// Productos POR SEDE: CENTRAL ve todos; cada otra sede ve solo los que se le enviaron
+    /// (lista_precios_av_disponible), p. ej. con la columna ENVIAR A SEDES del Excel.
     /// </summary>
     public class ListaPrecioService : IListaPrecioService
     {
@@ -26,6 +28,11 @@ namespace proy_back_Qbd.Services
         public async Task<List<ListaPrecio>> Listar(string? search, string? especialidad, int? take, string? categoria, int? sedeId = null)
         {
             var query = _context.ListaPrecios.AsNoTracking().Where(p => p.Activo);
+            var soloEnviados = await PreciosPorSede.SoloProductosEnviados(_context, sedeId);
+            if (soloEnviados)
+            {
+                query = query.Where(p => _context.ListaPreciosDisponible.Any(d => d.ListaPrecioId == p.Id && d.SedeId == sedeId));
+            }
 
             if (!string.IsNullOrWhiteSpace(categoria))
             {
@@ -62,7 +69,26 @@ namespace proy_back_Qbd.Services
 
             var lista = await query.ToListAsync();
             await PreciosPorSede.Aplicar(_context, lista, sedeId);
+            if (!soloEnviados) await CompletarSedes(lista);
             return lista;
+        }
+
+        /// <summary>Para CENTRAL: a qué otras sedes se envió cada producto.</summary>
+        private async Task CompletarSedes(List<ListaPrecio> lista)
+        {
+            if (lista.Count == 0) return;
+            var nombres = await _context.Sedes.AsNoTracking().ToDictionaryAsync(x => x.Id, x => (x.Nombre ?? "").Trim().ToUpper());
+            var envios = await _context.ListaPreciosDisponible.AsNoTracking()
+                .Select(d => new { d.ListaPrecioId, d.SedeId })
+                .ToListAsync();
+            var porProducto = envios
+                .GroupBy(d => d.ListaPrecioId)
+                .ToDictionary(g => g.Key, g => g.Select(d => nombres.TryGetValue(d.SedeId, out var n) ? n : $"SEDE {d.SedeId}")
+                    .OrderBy(n => n).ToList());
+            foreach (var p in lista)
+            {
+                p.Sedes = porProducto.TryGetValue(p.Id, out var sedes) ? sedes : new List<string>();
+            }
         }
 
         public async Task<List<EspecialidadConteoRes>> Especialidades()
@@ -81,7 +107,8 @@ namespace proy_back_Qbd.Services
                 .ToList();
         }
 
-        public async Task<ListaPrecio> Crear(ListaPrecioReq request)
+        /// <summary>Crea el producto. Si se crea desde una sede que no es CENTRAL, queda disponible en esa sede.</summary>
+        public async Task<ListaPrecio> Crear(ListaPrecioReq request, int? sedeId = null)
         {
             Validar(request);
 
@@ -89,6 +116,11 @@ namespace proy_back_Qbd.Services
             Aplicar(nuevo, request);
             _context.ListaPrecios.Add(nuevo);
             await _context.SaveChangesAsync();
+            if (await PreciosPorSede.SoloProductosEnviados(_context, sedeId))
+            {
+                _context.ListaPreciosDisponible.Add(new ListaPrecioDisponible { ListaPrecioId = nuevo.Id, SedeId = sedeId!.Value });
+                await _context.SaveChangesAsync();
+            }
             return nuevo;
         }
 
@@ -150,6 +182,12 @@ namespace proy_back_Qbd.Services
                 : new Dictionary<int, ListaPrecioSede>();
             var quitarPropios = new HashSet<int>();
 
+            // Envío a sedes (columna ENVIAR A SEDES). Un producto creado desde una sede que no es CENTRAL queda en esa sede.
+            var sedes = await _context.Sedes.AsNoTracking().ToListAsync();
+            var sedeOrigen = request.SedeId is > 0 ? sedes.FirstOrDefault(x => x.Id == request.SedeId) : null;
+            int? sedeOrigenNoCentral = sedeOrigen != null && !PreciosPorSede.EsCentral(sedeOrigen) ? sedeOrigen.Id : null;
+            var envios = new List<(ListaPrecio Item, int SedeId)>();
+
             var existentes = await _context.ListaPrecios.Where(p => p.Activo).ToListAsync();
             var porId = existentes.ToDictionary(p => p.Id);
             var porCodigoA = existentes.Where(p => !string.IsNullOrWhiteSpace(p.CodigoA))
@@ -187,8 +225,12 @@ namespace proy_back_Qbd.Services
                     _context.ListaPrecios.Add(item);
                     if (codA != null) porCodigoA[codA] = item;
                     creados++;
+                    if (sedeOrigenNoCentral.HasValue) envios.Add((item, sedeOrigenNoCentral.Value));
+                    AgregarEnvios(f.EnviarSedes, item, sedes, envios, errores, filaExcel);
                     continue;
                 }
+
+                AgregarEnvios(f.EnviarSedes, item, sedes, envios, errores, filaExcel);
 
                 var antes = Firma(item);
                 var general = (item.PrecioS, item.PrecioA, item.PrecioB, item.PrecioC);
@@ -220,12 +262,75 @@ namespace proy_back_Qbd.Services
                 _context.ListaPreciosSede.RemoveRange(_context.ListaPreciosSede.Where(x => quitarPropios.Contains(x.ListaPrecioId)));
             await _context.SaveChangesAsync();
 
+            // Los productos nuevos ya tienen Id: se registran los envíos que falten.
+            int enviados = 0;
+            if (envios.Count > 0)
+            {
+                var ya = (await _context.ListaPreciosDisponible.AsNoTracking()
+                        .Select(d => new { d.ListaPrecioId, d.SedeId }).ToListAsync())
+                    .Select(d => (d.ListaPrecioId, d.SedeId)).ToHashSet();
+                foreach (var (item, sede) in envios)
+                {
+                    if (!ya.Add((item.Id, sede))) continue;
+                    _context.ListaPreciosDisponible.Add(new ListaPrecioDisponible { ListaPrecioId = item.Id, SedeId = sede });
+                    enviados++;
+                }
+                if (enviados > 0) await _context.SaveChangesAsync();
+            }
+
             var mensaje = $"Importación lista: {creados} nuevos, {actualizados} actualizados, {sinCambios} sin cambios"
+                          + (enviados > 0 ? $", {enviados} envíos a sedes" : "")
                           + (errores.Count > 0 ? $", {errores.Count} con error." : ".");
-            return new ListaPrecioImportRes(creados, actualizados, sinCambios, errores, mensaje);
+            return new ListaPrecioImportRes(creados, actualizados, sinCambios, errores, mensaje, enviados);
         }
 
         // ===================== Ayudas =====================
+
+        /// <summary>
+        /// Lee la columna ENVIAR A SEDES ("TACNA, PUNO" o "TODAS") y anota los envíos. CENTRAL se ignora (ya ve todo).
+        /// Un nombre que no corresponde a ninguna sede se informa como error de la fila (el resto de la fila sí se guarda).
+        /// </summary>
+        private static void AgregarEnvios(string? texto, ListaPrecio item, List<Sede> sedes,
+            List<(ListaPrecio Item, int SedeId)> envios, List<string> errores, int filaExcel)
+        {
+            if (string.IsNullOrWhiteSpace(texto)) return;
+            var destino = sedes.Where(x => !PreciosPorSede.EsCentral(x)).ToList();
+            foreach (var parte in texto.Split(new[] { ',', ';', '/', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                var nombre = NormalizarSede(parte);
+                if (nombre.Length == 0) continue;
+                if (nombre == "TODAS" || nombre == "TODAS LAS SEDES")
+                {
+                    envios.AddRange(destino.Select(x => (item, x.Id)));
+                    continue;
+                }
+                if (nombre.Contains("CENTRAL")) continue;
+                var sede = destino.FirstOrDefault(x => NormalizarSede(x.Nombre) == nombre);
+                if (sede == null)
+                {
+                    var parecidas = destino.Where(x => NormalizarSede(x.Nombre).Contains(nombre)).ToList();
+                    if (parecidas.Count == 1) sede = parecidas[0];
+                }
+                if (sede == null)
+                {
+                    errores.Add($"Fila {filaExcel}: no existe la sede \"{parte}\" (ENVIAR A SEDES). Sedes válidas: {string.Join(", ", destino.Select(x => (x.Nombre ?? "").Trim().ToUpper()).OrderBy(n => n))} o TODAS.");
+                    continue;
+                }
+                envios.Add((item, sede.Id));
+            }
+        }
+
+        /// <summary>Nombre de sede para comparar: sin tildes, en mayúsculas y sin espacios de más.</summary>
+        private static string NormalizarSede(string? nombre)
+        {
+            var t = (nombre ?? "").Trim().ToUpperInvariant().Normalize(System.Text.NormalizationForm.FormD);
+            var sb = new System.Text.StringBuilder();
+            foreach (var c in t)
+            {
+                if (System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark) sb.Append(c);
+            }
+            return string.Join(" ", sb.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        }
 
         private async Task ValidarSede(int sedeId)
         {

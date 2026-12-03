@@ -25,7 +25,8 @@ namespace Proy_back_QBD.Controllers
 
         /// <summary>
         /// Lista los productos activos. Filtros opcionales: texto (código de cualquier lista, producto,
-        /// IFAS o indicaciones) y especialidad. Con sedeId, los precios son los de esa sede.
+        /// IFAS o indicaciones) y especialidad. Con sedeId, los precios son los de esa sede y, si no es CENTRAL,
+        /// solo salen los productos enviados a esa sede.
         /// </summary>
         [HttpGet]
         public async Task<IActionResult> Listar([FromQuery] string? search, [FromQuery] string? especialidad, [FromQuery] int? take, [FromQuery] string? categoria, [FromQuery] int? sedeId) =>
@@ -36,11 +37,11 @@ namespace Proy_back_QBD.Controllers
         public async Task<IActionResult> Especialidades() =>
             Ok(await _listaPrecios.Especialidades());
 
-        /// <summary>Crea un producto (solo ADMIN).</summary>
+        /// <summary>Crea un producto (solo ADMIN). Con sedeId de una sede que no es CENTRAL, el producto queda en esa sede.</summary>
         [HttpPost]
         [Authorize(Roles = Roles.SoloAdmin)]
-        public async Task<IActionResult> Crear([FromBody] ListaPrecioReq request) =>
-            Ok(await _listaPrecios.Crear(request));
+        public async Task<IActionResult> Crear([FromBody] ListaPrecioReq request, [FromQuery] int? sedeId) =>
+            Ok(await _listaPrecios.Crear(request, sedeId));
 
         /// <summary>
         /// Modifica un producto (solo ADMIN). Con sedeId, los precios se guardan solo para esa sede;

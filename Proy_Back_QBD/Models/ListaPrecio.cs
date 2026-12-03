@@ -108,5 +108,12 @@ namespace Proy_back_QBD.Models
         /// </summary>
         [NotMapped]
         public bool PrecioPropioSede { get; set; }
+
+        /// <summary>
+        /// Sedes (aparte de CENTRAL) a las que se envió el producto. Solo se completa al listar desde CENTRAL.
+        /// No se guarda: sale de lista_precios_av_disponible.
+        /// </summary>
+        [NotMapped]
+        public List<string>? Sedes { get; set; }
     }
 }

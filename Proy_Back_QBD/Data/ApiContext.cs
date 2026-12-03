@@ -77,6 +77,7 @@ namespace Proy_back_QBD.Data
         public DbSet<CotizacionDetalle> CotizacionesDetalles { get; set; }
         public DbSet<ListaPrecio> ListaPrecios { get; set; }
         public DbSet<ListaPrecioSede> ListaPreciosSede { get; set; }
+        public DbSet<ListaPrecioDisponible> ListaPreciosDisponible { get; set; }
         // App de médicos
         public DbSet<Proy_back_QBD.Models.AppMedico.MedicoAcceso> MedicoAccesos { get; set; }
         public DbSet<Proy_back_QBD.Models.AppMedico.MedicoProductoFavorito> MedicoProductoFavoritos { get; set; }

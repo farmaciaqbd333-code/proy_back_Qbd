@@ -32,6 +32,21 @@ namespace proy_back_Qbd.Services
             }
         }
 
+        /// <summary>
+        /// La sede CENTRAL (id 15 o nombre con "CENTRAL") ve todos los productos de la lista;
+        /// las demás sedes solo los que se les enviaron (lista_precios_av_disponible).
+        /// </summary>
+        public static bool EsCentral(Sede? sede) =>
+            sede != null && (sede.Id == 15 || (sede.Nombre ?? "").ToUpper().Contains("CENTRAL"));
+
+        /// <summary>true si la sede existe y no es CENTRAL: solo ve los productos que se le enviaron.</summary>
+        public static async Task<bool> SoloProductosEnviados(ApiContext ctx, int? sedeId)
+        {
+            if (sedeId is not > 0) return false;
+            var sede = await ctx.Sedes.AsNoTracking().FirstOrDefaultAsync(s => s.Id == sedeId);
+            return sede != null && !EsCentral(sede);
+        }
+
         /// <summary>Mismos precios (al céntimo).</summary>
         public static bool Iguales(decimal? a, decimal? b) =>
             a.HasValue == b.HasValue && (!a.HasValue || Math.Round(a.Value, 2) == Math.Round(b!.Value, 2));
