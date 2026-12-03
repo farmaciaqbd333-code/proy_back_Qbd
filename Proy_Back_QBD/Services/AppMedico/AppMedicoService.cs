@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using proy_back_Qbd.Exceptions;
+using proy_back_Qbd.Services;
 using Proy_back_QBD.Data;
 using Proy_back_QBD.Dto.AppMedico;
 using Proy_back_QBD.Models;
@@ -18,7 +19,7 @@ namespace Proy_back_QBD.Services.AppMedico
         Task<MedicoLoginRes> Login(MedicoLoginReq request);
         Task<MedicoPerfilRes> Perfil(SesionMedico sesion);
         Task<MedicoLoginRes> CambiarContrasena(SesionMedico sesion, MedicoCambiarContrasenaReq request);
-        Task<CatalogoRes> Catalogo(SesionMedico sesion, string? search, string? especialidad, string? categoria, bool soloFavoritos, int pagina, int tamano, bool soloAsignados = false);
+        Task<CatalogoRes> Catalogo(SesionMedico sesion, string? search, string? especialidad, string? categoria, bool soloFavoritos, int pagina, int tamano, bool soloAsignados = false, int? sedeId = null);
         Task<List<string>> EspecialidadesCatalogo(SesionMedico sesion);
         Task MarcarFavorito(SesionMedico sesion, int productoId, bool favorito);
         Task<List<MedicoSedeRes>> Sedes(SesionMedico sesion);
@@ -188,9 +189,11 @@ namespace Proy_back_QBD.Services.AppMedico
         // ===================== Catálogo =====================
 
         public async Task<CatalogoRes> Catalogo(SesionMedico sesion, string? search, string? especialidad, string? categoria,
-            bool soloFavoritos, int pagina, int tamano, bool soloAsignados = false)
+            bool soloFavoritos, int pagina, int tamano, bool soloAsignados = false, int? sedeId = null)
         {
             var acceso = await Sesion(sesion);
+            // Precios de la sede elegida; si no eligió, los de su sede principal (la primera del directorio)
+            if (sedeId is not > 0) sedeId = (await FilasDelCmp(acceso.Cmp)).Select(f => (int?)f.SedeId).FirstOrDefault();
             pagina = Math.Max(1, pagina);
             tamano = tamano <= 0 ? 50 : Math.Min(tamano, 200);
 
@@ -208,6 +211,7 @@ namespace Proy_back_QBD.Services.AppMedico
             int total = await query.CountAsync();
             var filas = await query.OrderBy(p => p.Producto).ThenBy(p => p.Id)
                 .Skip((pagina - 1) * tamano).Take(tamano).ToListAsync();
+            await PreciosPorSede.Aplicar(_context, filas, sedeId);
 
             return new CatalogoRes
             {
@@ -314,12 +318,13 @@ namespace Proy_back_QBD.Services.AppMedico
                 throw new BadRequestException("Elige una sede válida.");
             var medicoId = (filas.FirstOrDefault(f => f.SedeId == sedeId) ?? filas[0]).Id;
 
-            // Precios SIEMPRE desde la base (Lista A), nunca desde la app
+            // Precios SIEMPRE desde la base (Lista A de la sede del pedido), nunca desde la app
             // Solo productos asignados al médico: uno quitado de su lista cuenta como "no disponible"
             var ids = request.Items.Select(i => i.ProductoId).Distinct().ToList();
             var asignados = (await ProductosAsignados(acceso.Cmp)).ToList();
             var productos = await _context.ListaPrecios.AsNoTracking()
                 .Where(p => ids.Contains(p.Id) && p.Activo && asignados.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
+            await PreciosPorSede.Aplicar(_context, productos.Values.ToList(), sedeId); // precio de la sede del pedido
             var faltan = ids.Where(id => !productos.ContainsKey(id)).ToList();
             if (faltan.Count > 0)
                 throw new BadRequestException("Algunos productos ya no están disponibles. Actualiza el catálogo y vuelve a intentar.");

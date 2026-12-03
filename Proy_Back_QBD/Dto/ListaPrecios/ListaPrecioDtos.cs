@@ -37,6 +37,10 @@ namespace Proy_back_QBD.Dto.ListaPrecios
     public class ListaPrecioImportReq
     {
         public List<ListaPrecioImportFila> Filas { get; set; } = new();
+        /// <summary>Sede cuyos precios se cargan. Sin sede, se cambia el precio general.</summary>
+        public int? SedeId { get; set; }
+        /// <summary>true: los precios valen para todas las sedes (se quitan los precios propios).</summary>
+        public bool TodasLasSedes { get; set; }
     }
 
     /// <summary>Cantidad de productos por especialidad.</summary>

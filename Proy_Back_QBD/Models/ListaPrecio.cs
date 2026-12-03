@@ -101,5 +101,12 @@ namespace Proy_back_QBD.Models
 
         [Column("activo")]
         public bool Activo { get; set; } = true;
+
+        /// <summary>
+        /// true si los precios mostrados son los propios de la sede consultada; false si son los generales.
+        /// No se guarda: lo completa <c>PreciosPorSede.Aplicar</c>.
+        /// </summary>
+        [NotMapped]
+        public bool PrecioPropioSede { get; set; }
     }
 }

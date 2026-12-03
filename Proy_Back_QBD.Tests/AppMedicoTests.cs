@@ -602,4 +602,22 @@ public class AppMedicoTests
         Assert.False(p.Creado);
         Assert.Equal(70, p.PacienteId);
     }
+
+    [Fact]
+    public async Task PrecioPorSede_CatalogoYPedidoUsanElPrecioDeLaSede()
+    {
+        var ctx = await Datos();
+        // Puno (2) tiene precio propio para el producto 1; Central (1) usa el general (27)
+        ctx.ListaPreciosSede.Add(new ListaPrecioSede { ListaPrecioId = 1, SedeId = 2, PrecioA = 31m, PrecioB = 33m, PrecioC = 60m });
+        await ctx.SaveChangesAsync();
+        var s = Servicio(ctx);
+        var sesion = SesionDe(await EntrarComoPerez(s));
+
+        Assert.Equal(27m, (await s.Catalogo(sesion, null, null, null, false, 1, 50)).Items.Single(i => i.Id == 1).Precio); // sede principal: Central
+        Assert.Equal(31m, (await s.Catalogo(sesion, null, null, null, false, 1, 50, sedeId: 2)).Items.Single(i => i.Id == 1).Precio);
+
+        var pedido = await s.CrearPedido(sesion, new PedidoMedicoCreateReq { SedeId = 2, Items = new() { new PedidoMedicoItemReq { ProductoId = 1, Cantidad = 2 } } });
+        Assert.Equal(62m, pedido.Total);
+        Assert.Equal(27m, (await ctx.ListaPrecios.FindAsync(1))!.PrecioA); // el precio general no cambia
+    }
 }

@@ -10,7 +10,9 @@ namespace proy_back_Qbd.Services
     /// <summary>
     /// Lista de precios (Excel PREC. AV) en una sola tabla.
     /// Cada producto tiene 4 listas, cada una con su código y su precio:
-    /// S (precio P), A (MED), B (TERC) y C (PUB). El mismo precio vale para todas las sedes.
+    /// S (precio P), A (MED), B (TERC) y C (PUB).
+    /// Precios POR SEDE: cada sede puede tener su propio precio (lista_precios_av_sede); mientras no lo tenga,
+    /// usa el precio general del producto. Los datos del producto son los mismos en todas las sedes.
     /// </summary>
     public class ListaPrecioService : IListaPrecioService
     {
@@ -21,7 +23,7 @@ namespace proy_back_Qbd.Services
             _context = context;
         }
 
-        public Task<List<ListaPrecio>> Listar(string? search, string? especialidad, int? take, string? categoria)
+        public async Task<List<ListaPrecio>> Listar(string? search, string? especialidad, int? take, string? categoria, int? sedeId = null)
         {
             var query = _context.ListaPrecios.AsNoTracking().Where(p => p.Activo);
 
@@ -58,7 +60,9 @@ namespace proy_back_Qbd.Services
                 query = query.Take(take.Value);
             }
 
-            return query.ToListAsync();
+            var lista = await query.ToListAsync();
+            await PreciosPorSede.Aplicar(_context, lista, sedeId);
+            return lista;
         }
 
         public async Task<List<EspecialidadConteoRes>> Especialidades()
@@ -88,15 +92,36 @@ namespace proy_back_Qbd.Services
             return nuevo;
         }
 
-        public async Task<ListaPrecio> Actualizar(int id, ListaPrecioReq request)
+        /// <summary>
+        /// Con <paramref name="sedeId"/>, los precios se guardan solo para esa sede (el resto de datos vale para todas).
+        /// Sin sede, o con <paramref name="todasLasSedes"/>, se cambia el precio general y las sedes dejan de tener precio propio.
+        /// </summary>
+        public async Task<ListaPrecio> Actualizar(int id, ListaPrecioReq request, int? sedeId = null, bool todasLasSedes = false)
         {
             Validar(request);
+            var porSede = sedeId is > 0 && !todasLasSedes;
+            if (porSede) await ValidarSede(sedeId!.Value);
 
             var item = await BuscarActivo(id);
+            var general = (item.PrecioS, item.PrecioA, item.PrecioB, item.PrecioC);
             Aplicar(item, request);
+            if (porSede)
+            {
+                (item.PrecioS, item.PrecioA, item.PrecioB, item.PrecioC) = general;
+                var propio = await _context.ListaPreciosSede
+                    .FirstOrDefaultAsync(x => x.ListaPrecioId == id && x.SedeId == sedeId);
+                GuardarPrecioSede(item, sedeId!.Value, propio, request);
+            }
+            else if (todasLasSedes)
+            {
+                _context.ListaPreciosSede.RemoveRange(_context.ListaPreciosSede.Where(x => x.ListaPrecioId == id));
+            }
             item.FechaModificacion = DateTime.Now;
             await _context.SaveChangesAsync();
-            return item;
+
+            var res = await _context.ListaPrecios.AsNoTracking().FirstAsync(p => p.Id == id);
+            await PreciosPorSede.Aplicar(_context, new[] { res }, sedeId);
+            return res;
         }
 
         /// <summary>Se desactiva, no se borra.</summary>
@@ -110,11 +135,20 @@ namespace proy_back_Qbd.Services
 
         /// <summary>
         /// Cada fila se busca por Id; si no tiene Id, por el código de la lista A. Si no existe, se crea.
+        /// Con SedeId, los precios de los productos existentes se guardan solo para esa sede
+        /// (los productos nuevos toman esos precios como precio general).
         /// </summary>
         public async Task<ListaPrecioImportRes> Importar(ListaPrecioImportReq request)
         {
             if (request?.Filas == null || request.Filas.Count == 0)
                 throw new BadRequestException("El archivo no tiene filas.");
+
+            int? sedeId = request.SedeId is > 0 && !request.TodasLasSedes ? request.SedeId : null;
+            if (sedeId.HasValue) await ValidarSede(sedeId.Value);
+            var propios = sedeId.HasValue
+                ? await _context.ListaPreciosSede.Where(x => x.SedeId == sedeId).ToDictionaryAsync(x => x.ListaPrecioId)
+                : new Dictionary<int, ListaPrecioSede>();
+            var quitarPropios = new HashSet<int>();
 
             var existentes = await _context.ListaPrecios.Where(p => p.Activo).ToListAsync();
             var porId = existentes.ToDictionary(p => p.Id);
@@ -157,9 +191,21 @@ namespace proy_back_Qbd.Services
                 }
 
                 var antes = Firma(item);
+                var general = (item.PrecioS, item.PrecioA, item.PrecioB, item.PrecioC);
                 if (string.IsNullOrWhiteSpace(f.Producto)) f.Producto = item.Producto;
                 Aplicar(item, f);
-                if (Firma(item) != antes)
+                var cambiaPrecioSede = false;
+                if (sedeId.HasValue && item.Id > 0) // Id 0: producto creado en esta misma carga (su precio es el general)
+                {
+                    (item.PrecioS, item.PrecioA, item.PrecioB, item.PrecioC) = general;
+                    propios.TryGetValue(item.Id, out var propio);
+                    cambiaPrecioSede = GuardarPrecioSede(item, sedeId.Value, propio, f);
+                }
+                else if (request.TodasLasSedes)
+                {
+                    quitarPropios.Add(item.Id);
+                }
+                if (Firma(item) != antes || cambiaPrecioSede)
                 {
                     item.FechaModificacion = DateTime.Now;
                     actualizados++;
@@ -170,6 +216,8 @@ namespace proy_back_Qbd.Services
                 }
             }
 
+            if (quitarPropios.Count > 0)
+                _context.ListaPreciosSede.RemoveRange(_context.ListaPreciosSede.Where(x => quitarPropios.Contains(x.ListaPrecioId)));
             await _context.SaveChangesAsync();
 
             var mensaje = $"Importación lista: {creados} nuevos, {actualizados} actualizados, {sinCambios} sin cambios"
@@ -178,6 +226,41 @@ namespace proy_back_Qbd.Services
         }
 
         // ===================== Ayudas =====================
+
+        private async Task ValidarSede(int sedeId)
+        {
+            if (!await _context.Sedes.AnyAsync(s => s.Id == sedeId))
+                throw new BadRequestException("La sede no existe. Vuelva a elegir su sede.");
+        }
+
+        /// <summary>
+        /// Guarda los precios de <paramref name="r"/> como precio propio de la sede. Si son iguales al general,
+        /// la sede deja de tener precio propio. Devuelve true si cambió el precio que ve la sede.
+        /// </summary>
+        private bool GuardarPrecioSede(ListaPrecio general, int sedeId, ListaPrecioSede? propio, ListaPrecioReq r)
+        {
+            bool antesIgual = propio == null
+                ? PreciosPorSede.MismosPrecios(general, r.PrecioS, r.PrecioA, r.PrecioB, r.PrecioC)
+                : PreciosPorSede.Iguales(propio.PrecioS, r.PrecioS) && PreciosPorSede.Iguales(propio.PrecioA, r.PrecioA)
+                  && PreciosPorSede.Iguales(propio.PrecioB, r.PrecioB) && PreciosPorSede.Iguales(propio.PrecioC, r.PrecioC);
+
+            if (PreciosPorSede.MismosPrecios(general, r.PrecioS, r.PrecioA, r.PrecioB, r.PrecioC))
+            {
+                if (propio != null) _context.ListaPreciosSede.Remove(propio);
+                return !antesIgual;
+            }
+            if (propio == null)
+            {
+                propio = new ListaPrecioSede { ListaPrecioId = general.Id, SedeId = sedeId };
+                _context.ListaPreciosSede.Add(propio);
+            }
+            propio.PrecioS = r.PrecioS;
+            propio.PrecioA = r.PrecioA;
+            propio.PrecioB = r.PrecioB;
+            propio.PrecioC = r.PrecioC;
+            propio.FechaModificacion = DateTime.Now;
+            return !antesIgual;
+        }
 
         private async Task<ListaPrecio> BuscarActivo(int id) =>
             await _context.ListaPrecios.FirstOrDefaultAsync(p => p.Id == id && p.Activo)

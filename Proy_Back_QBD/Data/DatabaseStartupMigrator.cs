@@ -294,6 +294,20 @@ namespace Proy_back_QBD.Data
                         ALTER TABLE lista_precios_av ADD COLUMN IF NOT EXISTS observaciones TEXT NULL;
                         ALTER TABLE lista_precios_av ADD COLUMN IF NOT EXISTS categoria VARCHAR(50) NOT NULL DEFAULT 'FM';
                         CREATE INDEX IF NOT EXISTS idx_lpav_categoria ON lista_precios_av(categoria);
+
+                        -- Precios propios de cada sede (si una sede no tiene fila, usa el precio general).
+                        CREATE TABLE IF NOT EXISTS lista_precios_av_sede (
+                            id SERIAL PRIMARY KEY,
+                            lista_precio_id INT NOT NULL REFERENCES lista_precios_av(id),
+                            sede_id INT NOT NULL,
+                            precio_s NUMERIC(10,2) NULL,
+                            precio_a NUMERIC(10,2) NULL,
+                            precio_b NUMERIC(10,2) NULL,
+                            precio_c NUMERIC(10,2) NULL,
+                            fecha_modificacion TIMESTAMP NOT NULL DEFAULT NOW()
+                        );
+                        CREATE UNIQUE INDEX IF NOT EXISTS ux_lpavs_producto_sede ON lista_precios_av_sede(lista_precio_id, sede_id);
+                        CREATE INDEX IF NOT EXISTS idx_lpavs_sede ON lista_precios_av_sede(sede_id);
                     ");
 
                     // QUITADO: la carga automática de datos (SQL/lista_precios_av.sql) cuando la tabla estaba vacía.

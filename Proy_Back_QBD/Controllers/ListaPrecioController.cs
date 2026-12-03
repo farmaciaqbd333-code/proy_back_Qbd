@@ -25,11 +25,11 @@ namespace Proy_back_QBD.Controllers
 
         /// <summary>
         /// Lista los productos activos. Filtros opcionales: texto (código de cualquier lista, producto,
-        /// IFAS o indicaciones) y especialidad.
+        /// IFAS o indicaciones) y especialidad. Con sedeId, los precios son los de esa sede.
         /// </summary>
         [HttpGet]
-        public async Task<IActionResult> Listar([FromQuery] string? search, [FromQuery] string? especialidad, [FromQuery] int? take, [FromQuery] string? categoria) =>
-            Ok(await _listaPrecios.Listar(search, especialidad, take, categoria));
+        public async Task<IActionResult> Listar([FromQuery] string? search, [FromQuery] string? especialidad, [FromQuery] int? take, [FromQuery] string? categoria, [FromQuery] int? sedeId) =>
+            Ok(await _listaPrecios.Listar(search, especialidad, take, categoria, sedeId));
 
         /// <summary>Especialidades usadas en la lista, con su cantidad de productos.</summary>
         [HttpGet("especialidades")]
@@ -42,11 +42,14 @@ namespace Proy_back_QBD.Controllers
         public async Task<IActionResult> Crear([FromBody] ListaPrecioReq request) =>
             Ok(await _listaPrecios.Crear(request));
 
-        /// <summary>Modifica un producto (solo ADMIN).</summary>
+        /// <summary>
+        /// Modifica un producto (solo ADMIN). Con sedeId, los precios se guardan solo para esa sede;
+        /// con todasLasSedes=true, el precio vale para todas.
+        /// </summary>
         [HttpPut("{id:int}")]
         [Authorize(Roles = Roles.SoloAdmin)]
-        public async Task<IActionResult> Actualizar(int id, [FromBody] ListaPrecioReq request) =>
-            Ok(await _listaPrecios.Actualizar(id, request));
+        public async Task<IActionResult> Actualizar(int id, [FromBody] ListaPrecioReq request, [FromQuery] int? sedeId, [FromQuery] bool todasLasSedes = false) =>
+            Ok(await _listaPrecios.Actualizar(id, request, sedeId, todasLasSedes));
 
         /// <summary>Quita un producto de la lista (se desactiva, no se borra). Solo ADMIN.</summary>
         [HttpDelete("{id:int}")]
