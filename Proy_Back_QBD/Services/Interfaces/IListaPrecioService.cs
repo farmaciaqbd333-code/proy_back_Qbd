@@ -13,5 +13,7 @@ namespace proy_back_Qbd.Services.Interfaces
         Task<ListaPrecio> Actualizar(int id, ListaPrecioReq request, int? sedeId = null, bool todasLasSedes = false);
         Task Eliminar(int id);
         Task<ListaPrecioImportRes> Importar(ListaPrecioImportReq request);
+        Task<List<SedeProductoRes>> SedesDelProducto(int id);
+        Task<List<SedeProductoRes>> GuardarSedesDelProducto(int id, List<int> sedeIds);
     }
 }

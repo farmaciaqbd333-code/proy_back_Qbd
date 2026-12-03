@@ -300,6 +300,43 @@ namespace proy_back_Qbd.Services
             return new ListaPrecioImportRes(creados, actualizados, sinCambios, errores, mensaje, enviados, quitados);
         }
 
+        // ===================== Sedes de un producto (desde la web) =====================
+
+        /// <summary>Todas las sedes menos CENTRAL, marcando en cuáles se ve el producto.</summary>
+        public async Task<List<SedeProductoRes>> SedesDelProducto(int id)
+        {
+            await BuscarActivo(id);
+            var tiene = await _context.ListaPreciosDisponible.AsNoTracking()
+                .Where(d => d.ListaPrecioId == id).Select(d => d.SedeId).ToListAsync();
+            var sedes = await _context.Sedes.AsNoTracking().ToListAsync();
+            return sedes.Where(x => !PreciosPorSede.EsCentral(x))
+                .Select(x => new SedeProductoRes(x.Id, (x.Nombre ?? $"SEDE {x.Id}").Trim().ToUpper(), tiene.Contains(x.Id)))
+                .OrderBy(x => x.Nombre)
+                .ToList();
+        }
+
+        /// <summary>
+        /// Deja el producto visible exactamente en <paramref name="sedeIds"/> (además de CENTRAL, que ve todo).
+        /// Las sedes que no vienen dejan de verlo; el producto no se borra.
+        /// </summary>
+        public async Task<List<SedeProductoRes>> GuardarSedesDelProducto(int id, List<int> sedeIds)
+        {
+            await BuscarActivo(id);
+            var validas = (await _context.Sedes.AsNoTracking().ToListAsync())
+                .Where(x => !PreciosPorSede.EsCentral(x)).Select(x => x.Id).ToHashSet();
+            var pedidas = (sedeIds ?? new()).Distinct().ToList();
+            var invalidas = pedidas.Where(x => !validas.Contains(x)).ToList();
+            if (invalidas.Count > 0)
+                throw new BadRequestException("Una de las sedes elegidas no existe o es CENTRAL (CENTRAL siempre ve todos los productos).");
+
+            var actuales = await _context.ListaPreciosDisponible.Where(d => d.ListaPrecioId == id).ToListAsync();
+            _context.ListaPreciosDisponible.RemoveRange(actuales.Where(d => !pedidas.Contains(d.SedeId)));
+            foreach (var sede in pedidas.Where(x => actuales.All(d => d.SedeId != x)))
+                _context.ListaPreciosDisponible.Add(new ListaPrecioDisponible { ListaPrecioId = id, SedeId = sede });
+            await _context.SaveChangesAsync();
+            return await SedesDelProducto(id);
+        }
+
         // ===================== Ayudas =====================
 
         /// <summary>

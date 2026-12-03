@@ -53,6 +53,15 @@ namespace Proy_back_QBD.Dto.ListaPrecios
         public bool TodasLasSedes { get; set; }
     }
 
+    /// <summary>Sede a la que se pueden enviar productos (todas menos CENTRAL), y si el producto ya está en ella.</summary>
+    public record SedeProductoRes(int Id, string Nombre, bool Tiene);
+
+    /// <summary>Sedes donde debe verse el producto (además de CENTRAL). Reemplaza las que tenía.</summary>
+    public class SedesProductoReq
+    {
+        public List<int> SedeIds { get; set; } = new();
+    }
+
     /// <summary>Cantidad de productos por especialidad.</summary>
     public record EspecialidadConteoRes(string Especialidad, int Total);
 

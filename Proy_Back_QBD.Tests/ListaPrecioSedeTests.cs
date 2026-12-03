@@ -211,6 +211,26 @@ public class ListaPrecioSedeTests
     }
 
     [Fact]
+    public async Task GuardarSedesDelProducto_DejaExactamenteLasElegidas()
+    {
+        var ctx = await Datos();
+        ctx.Sedes.Add(new Sede { Id = 4, Nombre = "TACNA" });
+        await ctx.SaveChangesAsync();
+        var s = new ListaPrecioService(ctx);
+
+        var antes = await s.SedesDelProducto(1);
+        Assert.Equal(new[] { "JULIACA", "PUNO", "TACNA" }, antes.Select(x => x.Nombre)); // sin CENTRAL
+        Assert.Equal(new[] { true, true, false }, antes.Select(x => x.Tiene));
+
+        var despues = await s.GuardarSedesDelProducto(1, new() { 4, 3 });
+        Assert.Equal(new[] { true, false, true }, despues.Select(x => x.Tiene));
+        Assert.Contains(await s.Listar(null, null, null, null, sedeId: 4), p => p.Id == 1);
+        Assert.DoesNotContain(await s.Listar(null, null, null, null, sedeId: 2), p => p.Id == 1);
+
+        await Assert.ThrowsAsync<BadRequestException>(() => s.GuardarSedesDelProducto(1, new() { 1 })); // CENTRAL no se elige
+    }
+
+    [Fact]
     public async Task Crear_DesdeSedeNoCentral_QuedaEnEsaSede()
     {
         var ctx = await Datos();

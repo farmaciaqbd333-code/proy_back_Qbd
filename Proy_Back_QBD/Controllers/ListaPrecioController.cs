@@ -70,6 +70,19 @@ namespace Proy_back_QBD.Controllers
         public async Task<IActionResult> Importar([FromBody] ListaPrecioImportReq request) =>
             Ok(await _listaPrecios.Importar(request));
 
+        // ===================== Sedes donde se ve cada producto =====================
+
+        /// <summary>Sedes (menos CENTRAL) y si el producto se ve en cada una.</summary>
+        [HttpGet("{id:int}/sedes")]
+        public async Task<IActionResult> SedesDelProducto(int id) =>
+            Ok(await _listaPrecios.SedesDelProducto(id));
+
+        /// <summary>Deja el producto visible solo en las sedes indicadas (además de CENTRAL). Solo ADMIN.</summary>
+        [HttpPut("{id:int}/sedes")]
+        [Authorize(Roles = Roles.SoloAdmin)]
+        public async Task<IActionResult> GuardarSedesDelProducto(int id, [FromBody] SedesProductoReq request) =>
+            Ok(await _listaPrecios.GuardarSedesDelProducto(id, request?.SedeIds ?? new()));
+
         // ===================== Médicos asignados a cada producto =====================
 
         /// <summary>Todos los médicos del directorio (todas las sedes, sin filtrar por la sede actual).</summary>
