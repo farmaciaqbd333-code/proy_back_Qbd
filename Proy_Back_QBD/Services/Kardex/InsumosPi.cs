@@ -27,5 +27,12 @@ namespace proy_back_Qbd.Services.Kardex
                 i.Clasificacion != "PI" &&
                 !(i.Tipo != null && i.Tipo.StartsWith("PI")) &&
                 !context.ProductosIntermedios.Any(p => p.IdInsumo == i.Id));
+
+        /// <summary>
+        /// Insumos de materia prima (MP): todos los que no son PI, sea cual sea su clasificación. Antes la lista de
+        /// stock MP exigía Clasificacion "MP" o nula, pero el alta del maestro guardaba "FORMULA": esos insumos se
+        /// compraban y su kardex mostraba el ingreso, pero la lista los traía en 0 (p. ej. 441 SAW PALMETTO, OC503).
+        /// </summary>
+        public static IQueryable<Insumo> Mp(ApiContext context) => NoPi(context.Insumos, context);
     }
 }

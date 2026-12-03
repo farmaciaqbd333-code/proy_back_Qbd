@@ -46,10 +46,10 @@ namespace proy_back_Qbd.Services.Kardex.Stock
                 idSede
             );
 
-            // Los PI (ver InsumosPi) van en Stock PI, no aquí, aunque su clasificación diga MP o esté vacía
-            var insumos = await InsumosPi.NoPi(_context.Insumos, _context)
+            // MP = todo insumo que no es PI (ver InsumosPi.Mp), sea cual sea su clasificación ("MP", nula, "FORMULA"...).
+            // Los PI van en Stock PI. Es el mismo criterio que usa el kardex de detalle, así lista y detalle cuadran.
+            var insumos = await InsumosPi.Mp(_context)
                 .AsNoTracking()
-                .Where(i => i.Clasificacion == "MP" || i.Clasificacion == null)
                 .Select(i => new
                 {
                     i.Id,

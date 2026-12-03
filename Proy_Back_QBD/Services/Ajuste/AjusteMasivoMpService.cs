@@ -128,8 +128,9 @@ namespace proy_back_Qbd.Services.Ajuste
             if (objetivo < 0) throw new BadRequestException("El stock objetivo no puede ser negativo.");
 
             var ahora = DateTime.UtcNow;
+            // Cualquier clasificación salvo PI (también "FORMULA", que guardaba el alta del maestro)
             var insumosMp = await _context.Insumos.AsNoTracking()
-                .Where(i => i.Clasificacion == "MP" || i.Clasificacion == null)
+                .Where(i => i.Clasificacion != "PI")
                 .Select(i => new { i.Id, i.Descripcion })
                 .ToListAsync();
             var idsMp = insumosMp.Select(i => i.Id).ToList();
