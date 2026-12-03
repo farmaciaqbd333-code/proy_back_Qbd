@@ -182,6 +182,35 @@ public class ListaPrecioSedeTests
     }
 
     [Fact]
+    public async Task Importar_QuitarDeSedes_DejaDeVerseSoloEnEsasSedes()
+    {
+        var ctx = await Datos();
+        var s = new ListaPrecioService(ctx);
+        var res = await s.Importar(new ListaPrecioImportReq
+        {
+            SedeId = 1,
+            Filas = new()
+            {
+                new ListaPrecioImportFila { Id = 1, Producto = "ABLANDADOR 20 ML", CodigoA = "A001", PrecioA = 27m, PrecioB = 30m, PrecioC = 54m, QuitarSedes = "puno" },
+                new ListaPrecioImportFila { Id = 2, Producto = "ACICLOVIR 120 G", CodigoA = "A002", PrecioA = 65m, PrecioB = 70m, PrecioC = 150m, QuitarSedes = "TODAS" },
+            },
+        });
+
+        Assert.Equal(3, res.QuitadosDeSedes);
+        Assert.Empty(await s.Listar(null, null, null, null, sedeId: 2));
+        Assert.Equal(new[] { 1 }, (await s.Listar(null, null, null, null, sedeId: 3)).Select(p => p.Id));
+        Assert.Equal(2, (await s.Listar(null, null, null, null, sedeId: 1)).Count); // CENTRAL sigue con todo
+        Assert.Equal(2, ctx.ListaPrecios.Count(p => p.Activo));                      // no se borra nada
+
+        var otra = await s.Importar(new ListaPrecioImportReq
+        {
+            SedeId = 1,
+            Filas = new() { new ListaPrecioImportFila { Id = 1, Producto = "ABLANDADOR 20 ML", CodigoA = "A001", PrecioA = 27m, PrecioB = 30m, PrecioC = 54m, QuitarSedes = "PUNO" } },
+        });
+        Assert.Equal(0, otra.QuitadosDeSedes); // ya no estaba
+    }
+
+    [Fact]
     public async Task Crear_DesdeSedeNoCentral_QuedaEnEsaSede()
     {
         var ctx = await Datos();

@@ -36,6 +36,11 @@ namespace Proy_back_QBD.Dto.ListaPrecios
         /// El producto se agrega a esas sedes (no se quita de las que ya lo tienen).
         /// </summary>
         public string? EnviarSedes { get; set; }
+        /// <summary>
+        /// Columna QUITAR DE SEDES: mismas reglas que ENVIAR A SEDES. El producto deja de verse en esas sedes
+        /// (no se borra y CENTRAL lo sigue viendo). Se aplica después de los envíos.
+        /// </summary>
+        public string? QuitarSedes { get; set; }
     }
 
     /// <summary>Importación masiva desde Excel.</summary>
@@ -52,7 +57,7 @@ namespace Proy_back_QBD.Dto.ListaPrecios
     public record EspecialidadConteoRes(string Especialidad, int Total);
 
     /// <summary>Resultado de la importación desde Excel.</summary>
-    public record ListaPrecioImportRes(int Creados, int Actualizados, int SinCambios, List<string> Errores, string Message, int EnviosASedes = 0);
+    public record ListaPrecioImportRes(int Creados, int Actualizados, int SinCambios, List<string> Errores, string Message, int EnviosASedes = 0, int QuitadosDeSedes = 0);
 }
 
 namespace Proy_back_QBD.Dto.ListaPrecios

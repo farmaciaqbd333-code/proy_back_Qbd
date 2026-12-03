@@ -187,6 +187,7 @@ namespace proy_back_Qbd.Services
             var sedeOrigen = request.SedeId is > 0 ? sedes.FirstOrDefault(x => x.Id == request.SedeId) : null;
             int? sedeOrigenNoCentral = sedeOrigen != null && !PreciosPorSede.EsCentral(sedeOrigen) ? sedeOrigen.Id : null;
             var envios = new List<(ListaPrecio Item, int SedeId)>();
+            var quitas = new List<(ListaPrecio Item, int SedeId)>();
 
             var existentes = await _context.ListaPrecios.Where(p => p.Activo).ToListAsync();
             var porId = existentes.ToDictionary(p => p.Id);
@@ -226,11 +227,12 @@ namespace proy_back_Qbd.Services
                     if (codA != null) porCodigoA[codA] = item;
                     creados++;
                     if (sedeOrigenNoCentral.HasValue) envios.Add((item, sedeOrigenNoCentral.Value));
-                    AgregarEnvios(f.EnviarSedes, item, sedes, envios, errores, filaExcel);
+                    AgregarEnvios(f.EnviarSedes, "ENVIAR A SEDES", item, sedes, envios, errores, filaExcel);
                     continue;
                 }
 
-                AgregarEnvios(f.EnviarSedes, item, sedes, envios, errores, filaExcel);
+                AgregarEnvios(f.EnviarSedes, "ENVIAR A SEDES", item, sedes, envios, errores, filaExcel);
+                AgregarEnvios(f.QuitarSedes, "QUITAR DE SEDES", item, sedes, quitas, errores, filaExcel);
 
                 var antes = Firma(item);
                 var general = (item.PrecioS, item.PrecioA, item.PrecioB, item.PrecioC);
@@ -278,19 +280,34 @@ namespace proy_back_Qbd.Services
                 if (enviados > 0) await _context.SaveChangesAsync();
             }
 
+            // QUITAR DE SEDES: el producto deja de verse en esas sedes (no se borra; CENTRAL lo sigue viendo).
+            int quitados = 0;
+            if (quitas.Count > 0)
+            {
+                var pares = quitas.Select(q => (q.Item.Id, q.SedeId)).ToHashSet();
+                var ids = pares.Select(q => q.Item1).Distinct().ToList();
+                var filas = (await _context.ListaPreciosDisponible.Where(d => ids.Contains(d.ListaPrecioId)).ToListAsync())
+                    .Where(d => pares.Contains((d.ListaPrecioId, d.SedeId))).ToList();
+                _context.ListaPreciosDisponible.RemoveRange(filas);
+                quitados = filas.Count;
+                if (quitados > 0) await _context.SaveChangesAsync();
+            }
+
             var mensaje = $"Importación lista: {creados} nuevos, {actualizados} actualizados, {sinCambios} sin cambios"
                           + (enviados > 0 ? $", {enviados} envíos a sedes" : "")
+                          + (quitados > 0 ? $", {quitados} quitados de sedes" : "")
                           + (errores.Count > 0 ? $", {errores.Count} con error." : ".");
-            return new ListaPrecioImportRes(creados, actualizados, sinCambios, errores, mensaje, enviados);
+            return new ListaPrecioImportRes(creados, actualizados, sinCambios, errores, mensaje, enviados, quitados);
         }
 
         // ===================== Ayudas =====================
 
         /// <summary>
-        /// Lee la columna ENVIAR A SEDES ("TACNA, PUNO" o "TODAS") y anota los envíos. CENTRAL se ignora (ya ve todo).
+        /// Lee una columna de sedes (ENVIAR A SEDES o QUITAR DE SEDES: "TACNA, PUNO" o "TODAS") y anota cada par
+        /// producto-sede. CENTRAL se ignora (siempre ve todo).
         /// Un nombre que no corresponde a ninguna sede se informa como error de la fila (el resto de la fila sí se guarda).
         /// </summary>
-        private static void AgregarEnvios(string? texto, ListaPrecio item, List<Sede> sedes,
+        private static void AgregarEnvios(string? texto, string columna, ListaPrecio item, List<Sede> sedes,
             List<(ListaPrecio Item, int SedeId)> envios, List<string> errores, int filaExcel)
         {
             if (string.IsNullOrWhiteSpace(texto)) return;
@@ -313,7 +330,7 @@ namespace proy_back_Qbd.Services
                 }
                 if (sede == null)
                 {
-                    errores.Add($"Fila {filaExcel}: no existe la sede \"{parte}\" (ENVIAR A SEDES). Sedes válidas: {string.Join(", ", destino.Select(x => (x.Nombre ?? "").Trim().ToUpper()).OrderBy(n => n))} o TODAS.");
+                    errores.Add($"Fila {filaExcel}: no existe la sede \"{parte}\" ({columna}). Sedes válidas: {string.Join(", ", destino.Select(x => (x.Nombre ?? "").Trim().ToUpper()).OrderBy(n => n))} o TODAS.");
                     continue;
                 }
                 envios.Add((item, sede.Id));
