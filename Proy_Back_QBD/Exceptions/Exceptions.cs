@@ -11,7 +11,8 @@ namespace proy_back_Qbd.Exceptions
     }
     public class ServerException : Exception
     {
-        public ServerException(string message,Exception e) : base(message) { }
+        // Conserva la excepción original: el manejador de errores la recorre para explicar fallas de la base
+        public ServerException(string message,Exception e) : base(message, e) { }
     }
 
     public class NotFoundException : Exception

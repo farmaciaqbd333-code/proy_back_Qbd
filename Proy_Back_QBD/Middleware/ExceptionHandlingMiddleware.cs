@@ -39,7 +39,10 @@ namespace Proy_back_QBD.Middleware
                     BadRequestException => (StatusCodes.Status400BadRequest, ex.Message),
                     NotFoundException => (StatusCodes.Status404NotFound, ex.Message),
                     Proy_back_QBD.Services.AppMedico.NoAutorizadoException => (StatusCodes.Status401Unauthorized, ex.Message),
-                    _ => ErrorDeBaseDeDatos(ex) ?? (StatusCodes.Status500InternalServerError, "Ocurrió un error inesperado. Intente nuevamente."),
+                    _ => ErrorDeBaseDeDatos(ex)
+                        // ServerException ya trae un mensaje pensado para el usuario ("Ocurrió un error al crear el ajuste: ...")
+                        ?? (ex is ServerException ? (StatusCodes.Status500InternalServerError, ex.Message) : ((int, string)?)null)
+                        ?? (StatusCodes.Status500InternalServerError, "Ocurrió un error inesperado. Intente nuevamente."),
                 };
 
                 if (status == StatusCodes.Status500InternalServerError)
