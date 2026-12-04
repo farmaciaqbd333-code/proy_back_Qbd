@@ -1,4 +1,6 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Proy_back_QBD.Security;
 using proy_back_Qbd.Models;
 using proy_back_Qbd.Services.Interfaces;
 using Swashbuckle.AspNetCore.Annotations;
@@ -15,6 +17,14 @@ namespace proy_back_Qbd.Controllers
                 {
                         _serviceOC = service;
                 }
+                /// <summary>
+                /// Recalcula el costo de todos los maestros (MP, ME, PT) como el promedio de los costos
+                /// unitarios de sus compras. Solo ADMIN.
+                /// </summary>
+                [HttpPost("recalcular-costos")]
+                [Authorize(Roles = Roles.SoloAdmin)]
+                public async Task<IActionResult> RecalcularCostos() => Ok(await _serviceOC.RecalcularCostos());
+
                 /// <summary>
                 /// Listar ordenes de compra
                 /// </summary>

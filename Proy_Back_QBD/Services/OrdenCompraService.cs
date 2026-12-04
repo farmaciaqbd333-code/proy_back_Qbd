@@ -261,6 +261,8 @@ namespace proy_back_Qbd.Services
             EstadoCompra = s.EstadoCompra
         };
 
+        public Task<CostoPromedio.Resultado> RecalcularCostos() => CostoPromedio.RecalcularTodos(_context);
+
         public async Task<List<OrdenesYComprasRes>> ListaOrdenesDeCompras(int idSede)
         {
             // Cada sede, incluida Central, ve solo sus órdenes (0 equivale a Central)
@@ -421,6 +423,7 @@ namespace proy_back_Qbd.Services
                 }
 
                 await _context.SaveChangesAsync();
+                await CostoPromedio.Recalcular(_context, await CostoPromedio.ItemsDeCompra(_context, compra.Id));
                 await tx.CommitAsync();
 
                 return compra.Id;
@@ -438,8 +441,10 @@ namespace proy_back_Qbd.Services
             if (compra == null)
                 return null;
 
+            var itemsCompra = await CostoPromedio.ItemsDeCompra(_context, id);
             _context.Remove(compra);
             await _context.SaveChangesAsync();
+            await CostoPromedio.Recalcular(_context, itemsCompra);
 
             await LiberarNumeroSiEraLaUltima(id);
 
@@ -472,6 +477,7 @@ namespace proy_back_Qbd.Services
 
             try
             {
+                var itemsAntes = await CostoPromedio.ItemsDeCompra(_context, idOC);
                 decimal valor = 0;
                 decimal total = 0;
 
@@ -715,6 +721,7 @@ namespace proy_back_Qbd.Services
                     compra.Familia = string.Join("- ", partesFamilia.Distinct());
                 }
                 await _context.SaveChangesAsync();
+                await CostoPromedio.Recalcular(_context, itemsAntes.Unir(await CostoPromedio.ItemsDeCompra(_context, idOC)));
                 await tx.CommitAsync();
                 OrdenesYComprasRes? response = await ObtenerOrdenOCompra(idOC);
                 return response;

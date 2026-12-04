@@ -9,6 +9,7 @@ namespace proy_back_Qbd.Services.Interfaces
 {
     public interface IOrdenCompraService
     {
+        Task<CostoPromedio.Resultado> RecalcularCostos();
         Task<List<OrdenesYComprasRes>> ListaOrdenesDeCompras(int idSede);
         Task<OrdenesYComprasRes?> ObtenerOrdenOCompra(int id);
         Task<OrdenCompraGetRes?> ObtenerOrdenCompra(int id);
