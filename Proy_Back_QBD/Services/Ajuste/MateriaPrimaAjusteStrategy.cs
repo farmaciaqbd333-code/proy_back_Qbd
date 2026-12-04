@@ -30,9 +30,14 @@ namespace Proy_back_QBD.Service.AjusteService.Familias
         {
             // Solo lectura y solo lo que se usa (Insumo para la descripción). Antes también se cargaban
             // StockInsumos→AjusteInsumos y NotaSalidaInsumos→NotaSalida, que no se usaban y multiplicaban las filas.
+            // Solo insumos de MP (InsumosPi.Mp, igual que la lista de Stock MP). Antes también salían las compras de
+            // insumos PI, que la lista de PI ya trae: el mismo lote salía dos veces (como MP y como PI), el Excel
+            // traía dos filas y los dos ajustes caían en la misma fila de stock, quedando el último (inventario 03/12).
+            var insumosMp = InsumosPi.Mp(_context);
             var compras = await _context.CompraInsumos
                 .AsNoTracking()
                 .Include(ci => ci.Insumo)
+                .Where(w => insumosMp.Any(i => i.Id == w.IdInsumo))
                 .Where(w =>
                     (w.Compra != null && w.Compra.IdSede == idSede && (idSede == 15 || w.Compra.FechaLab != null)) ||
                     w.NotaSalidaInsumos.Any(nsi =>
