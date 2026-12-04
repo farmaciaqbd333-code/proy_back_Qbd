@@ -87,29 +87,29 @@ namespace Proy_back_QBD.Controllers
 
         /// <summary>Todos los médicos del directorio (todas las sedes, sin filtrar por la sede actual).</summary>
         [HttpGet("medicos/directorio")]
-        public async Task<IActionResult> MedicosAsignables() =>
-            Ok(await _productoMedicos.MedicosAsignables());
+        public async Task<IActionResult> MedicosAsignables([FromQuery] int? sedeId) =>
+            Ok(await _productoMedicos.MedicosAsignables(sedeId));
 
         /// <summary>Todas las asignaciones producto ↔ médico (para mostrarlas en la tabla).</summary>
         [HttpGet("medicos/asignaciones")]
-        public async Task<IActionResult> Asignaciones() =>
-            Ok(await _productoMedicos.Asignaciones());
+        public async Task<IActionResult> Asignaciones([FromQuery] int? sedeId) =>
+            Ok(await _productoMedicos.Asignaciones(sedeId));
 
         /// <summary>Médicos asignados a un producto.</summary>
         [HttpGet("{id:int}/medicos")]
-        public async Task<IActionResult> MedicosDelProducto(int id) =>
-            Ok(await _productoMedicos.DelProducto(id));
+        public async Task<IActionResult> MedicosDelProducto(int id, [FromQuery] int? sedeId) =>
+            Ok(await _productoMedicos.DelProducto(id, sedeId));
 
         /// <summary>Asigna el producto a uno o varios médicos (se suman a los que ya tenga). Solo ADMIN.</summary>
         [HttpPost("{id:int}/medicos")]
         [Authorize(Roles = Roles.SoloAdmin)]
-        public async Task<IActionResult> AsignarMedicos(int id, [FromBody] ProductoMedicosAsignarReq request) =>
-            Ok(await _productoMedicos.Asignar(id, request?.MedicoIds ?? new(), JwtTokens.UsuarioId(User)));
+        public async Task<IActionResult> AsignarMedicos(int id, [FromBody] ProductoMedicosAsignarReq request, [FromQuery] int? sedeId) =>
+            Ok(await _productoMedicos.Asignar(id, request?.MedicoIds ?? new(), JwtTokens.UsuarioId(User), sedeId));
 
         /// <summary>Quita la asignación del producto a un médico. Solo ADMIN.</summary>
         [HttpDelete("{id:int}/medicos/{medicoId:int}")]
         [Authorize(Roles = Roles.SoloAdmin)]
-        public async Task<IActionResult> QuitarMedico(int id, int medicoId) =>
-            Ok(await _productoMedicos.Quitar(id, medicoId));
+        public async Task<IActionResult> QuitarMedico(int id, int medicoId, [FromQuery] int? sedeId) =>
+            Ok(await _productoMedicos.Quitar(id, medicoId, sedeId));
     }
 }

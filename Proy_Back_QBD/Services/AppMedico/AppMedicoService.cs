@@ -199,7 +199,7 @@ namespace Proy_back_QBD.Services.AppMedico
 
             var favoritos = (await _context.Set<MedicoProductoFavorito>().AsNoTracking()
                 .Where(f => f.Cmp == acceso.Cmp).Select(f => f.ListaPrecioId).ToListAsync()).ToHashSet();
-            var asignados = await ProductosAsignados(acceso.Cmp);
+            var asignados = await ProductosAsignados(acceso.Cmp, sedeId);
 
             // El médico SOLO ve los productos que QBD le asignó en Lista de Precios.
             // soloAsignados se mantiene en la firma por compatibilidad, pero ya siempre se aplica.
@@ -225,13 +225,36 @@ namespace Proy_back_QBD.Services.AppMedico
         /// <summary>
         /// Productos que QBD le asignó al médico desde Lista de Precios: por su CMP o por cualquiera
         /// de sus filas del directorio (una por sede).
+        /// Con <paramref name="sedeId"/>: solo lo asignado EN ESA SEDE (a una fila del médico de esa sede) y que la
+        /// sede tiene en su lista. Cada sede asigna sus productos a sus médicos.
         /// </summary>
-        private async Task<HashSet<int>> ProductosAsignados(string cmpNormal)
+        private async Task<HashSet<int>> ProductosAsignados(string cmpNormal, int? sedeId = null)
         {
-            var filaIds = (await FilasDelCmp(cmpNormal)).Select(f => f.Id).ToList();
-            return (await _context.Set<MedicoProductoAsignado>().AsNoTracking()
-                .Where(a => a.Cmp == cmpNormal || filaIds.Contains(a.MedicoId))
-                .Select(a => a.ListaPrecioId).Distinct().ToListAsync()).ToHashSet();
+            var filas = await FilasDelCmp(cmpNormal);
+            var asignaciones = _context.Set<MedicoProductoAsignado>().AsNoTracking();
+            if (sedeId is not > 0)
+            {
+                var filaIds = filas.Select(f => f.Id).ToList();
+                return (await asignaciones
+                    .Where(a => a.Cmp == cmpNormal || filaIds.Contains(a.MedicoId))
+                    .Select(a => a.ListaPrecioId).Distinct().ToListAsync()).ToHashSet();
+            }
+
+            var idsSede = filas.Where(f => f.SedeId == sedeId).Select(f => f.Id).ToList();
+            var ids = await (
+                from a in asignaciones
+                join m in _context.Medicos.AsNoTracking() on (int?)a.MedicoId equals m.Id
+                where m.SedeId == sedeId && (idsSede.Contains(a.MedicoId) || a.Cmp == cmpNormal)
+                select a.ListaPrecioId).Distinct().ToListAsync();
+            var resultado = ids.ToHashSet();
+            if (await PreciosPorSede.SoloProductosEnviados(_context, sedeId))
+            {
+                var enLaSede = await _context.ListaPreciosDisponible.AsNoTracking()
+                    .Where(d => d.SedeId == sedeId && ids.Contains(d.ListaPrecioId))
+                    .Select(d => d.ListaPrecioId).ToListAsync();
+                resultado.IntersectWith(enLaSede);
+            }
+            return resultado;
         }
 
         private static CatalogoItemRes AItem(ListaPrecio p, bool favorito, bool asignado = false) => new()
@@ -321,7 +344,7 @@ namespace Proy_back_QBD.Services.AppMedico
             // Precios SIEMPRE desde la base (Lista A de la sede del pedido), nunca desde la app
             // Solo productos asignados al médico: uno quitado de su lista cuenta como "no disponible"
             var ids = request.Items.Select(i => i.ProductoId).Distinct().ToList();
-            var asignados = (await ProductosAsignados(acceso.Cmp)).ToList();
+            var asignados = (await ProductosAsignados(acceso.Cmp, sedeId)).ToList();
             var productos = await _context.ListaPrecios.AsNoTracking()
                 .Where(p => ids.Contains(p.Id) && p.Activo && asignados.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
             await PreciosPorSede.Aplicar(_context, productos.Values.ToList(), sedeId); // precio de la sede del pedido
