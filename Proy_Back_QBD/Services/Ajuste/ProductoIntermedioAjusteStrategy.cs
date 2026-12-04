@@ -37,10 +37,13 @@ namespace Proy_back_QBD.Service.AjusteService.Familias
                 mayor.PorInsumo.TryGetValue(idInsumo, out var m) ? m.Partes : new List<LedgerParte>();
 
             // 1. Elaboraciones directas en esta sede
+            // Sin Include de StockInsumo: un PI tiene una fila de stock POR SEDE y ese Include repetía el PI una vez
+            // por cada una (PI-QbD-0103 REG A336 salía 4 veces en Central: stock en Central, Puno, Juliaca y Lima).
+            // Cada copia se contaba en el Excel y quedaba el conteo de la última (inventario del 03/12).
+            // Los ajustes del PI en la sede ya salen de ajustesPorPI.
             var piList = await _context.ProductosIntermedios
+                .AsNoTracking()
                 .Include(pi => pi.Insumo)
-                .Include(pi => pi.StockInsumo)
-                    .ThenInclude(si => si.AjusteInsumos)
                 .Where(w => w.IdSede == idSede)
                 .OrderBy(o => o.FechaCreacion)
                 .ToListAsync();
@@ -66,7 +69,7 @@ namespace Proy_back_QBD.Service.AjusteService.Familias
                     ? (s.LoteEstandar ?? 0)
                     : (s.LoteEstTotal ?? s.LoteEstandar ?? 0);
 
-                var ajustesDePI = ajustesPorPI.ContainsKey(s.Id) ? ajustesPorPI[s.Id] : (s.StockInsumo?.AjusteInsumos?.ToList() ?? new List<AjusteInsumo>());
+                var ajustesDePI = ajustesPorPI.ContainsKey(s.Id) ? ajustesPorPI[s.Id] : new List<AjusteInsumo>();
                 var ultimoAjuste = ajustesDePI.FirstOrDefault();
 
                 // Saldo de TODO el registro en la sede (elaboración y, si las hubiera, notas de salida recibidas de él):
