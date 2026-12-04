@@ -39,12 +39,49 @@ namespace Proy_back_QBD.Service.AjusteService
                 idSede = centralSede?.Id ?? 15;
             }
 
-            return await Estrategia(familia, "Familia no Apta").Listar(idSede);
+            var filas = await Estrategia(familia, "Familia no Apta").Listar(idSede);
+            return SinRepetidos(filas);
+        }
+
+        /// <summary>
+        /// Un registro (REG) sale una sola vez en la lista. Si una estrategia lo arma dos veces (p. ej. el mismo lote
+        /// por dos caminos), se deja la fila con saldo: el saldo es del registro completo (libro mayor), no de cada fila.
+        /// Antes el mismo REG salía repetido en pantalla y en el Excel, se contaba en cada fila y quedaba el último.
+        /// </summary>
+        public static List<TablaAjustesRes> SinRepetidos(List<TablaAjustesRes> filas) =>
+            filas
+                .GroupBy(f => (f.Registro ?? "").Trim().ToUpperInvariant())
+                .Select(g => g.OrderByDescending(f => f.Saldo != 0).ThenByDescending(f => f.Baja != 0).First())
+                .OrderBy(r => r.Codigo).ThenBy(r => r.Registro)
+                .ToList();
+
+        /// <summary>
+        /// Un ajuste por registro en cada guardado. Filas iguales se guardan una vez; el mismo registro con conteos
+        /// distintos se rechaza (antes se guardaban todos y el stock quedaba con el del último).
+        /// </summary>
+        public static List<CrearAjustes> UnoPorRegistro(List<CrearAjustes> lista)
+        {
+            var resultado = new List<CrearAjustes>();
+            var conflictos = new List<string>();
+            foreach (var g in lista.GroupBy(a => a.IdCompraFamilia))
+            {
+                var distintos = g.Select(a => a.StockNuevo).Distinct().ToList();
+                if (distintos.Count > 1)
+                {
+                    conflictos.Add($"{g.Key} ({string.Join(" / ", distintos.Select(d => d.ToString(System.Globalization.CultureInfo.InvariantCulture)))})");
+                    continue;
+                }
+                resultado.Add(g.Last());
+            }
+            if (conflictos.Count > 0)
+                throw new BadRequestException("El mismo registro viene más de una vez con conteos distintos; envíe un solo conteo por registro: " + string.Join(", ", conflictos));
+            return resultado;
         }
 
         public async Task RegistrarAjuste(CrearAjusteReq request)
         {
             var estrategia = Estrategia(request.Familia, "Familia no apta");
+            request.ListaAjustes = UnoPorRegistro(request.ListaAjustes ?? new List<CrearAjustes>());
             int targetSede = request.IdSede.HasValue && request.IdSede.Value > 0 ? request.IdSede.Value : 15;
 
             using var transaction = await _context.Database.BeginTransactionAsync();
