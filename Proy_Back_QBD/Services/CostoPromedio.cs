@@ -12,7 +12,7 @@ namespace proy_back_Qbd.Services
     /// </summary>
     public static class CostoPromedio
     {
-        public record Resultado(int Insumos, int Empaques, int Productos);
+        public record Resultado(int Insumos, int Empaques, int Productos, List<string>? Errores = null);
 
         public record ItemsCompra(List<int> Insumos, List<int> Empaques, List<int> Productos)
         {
@@ -44,7 +44,7 @@ namespace proy_back_Qbd.Services
             {
                 var lineas = await ctx.CompraInsumos
                     .Where(d => d.CostoUnitario > 0 && (insumos == null || insumos.Contains(d.IdInsumo)))
-                    .Select(d => new { Id = d.IdInsumo, d.CostoUnitario, d.Um, d.Compra!.Moneda, d.Compra.TipoCambio })
+                    .Select(d => new { Id = d.IdInsumo, d.CostoUnitario, Um = (string?)d.Um, Moneda = (string?)d.Compra!.Moneda, TipoCambio = (decimal?)d.Compra.TipoCambio })
                     .ToListAsync();
                 var promedios = lineas.GroupBy(l => l.Id).ToDictionary(g => g.Key,
                     g => Math.Round(g.Average(l => EnSoles(l.CostoUnitario, l.Moneda, l.TipoCambio) * FactorPorKg(l.Um)), 4));
@@ -57,7 +57,7 @@ namespace proy_back_Qbd.Services
             {
                 var lineas = await ctx.CompraEmpaques
                     .Where(d => d.CostoUnitario > 0 && (empaques == null || empaques.Contains(d.IdEmpaque)))
-                    .Select(d => new { Id = d.IdEmpaque, d.CostoUnitario, d.Compra!.Moneda, d.Compra.TipoCambio })
+                    .Select(d => new { Id = d.IdEmpaque, d.CostoUnitario, Moneda = (string?)d.Compra!.Moneda, TipoCambio = (decimal?)d.Compra.TipoCambio })
                     .ToListAsync();
                 var promedios = lineas.GroupBy(l => l.Id).ToDictionary(g => g.Key,
                     g => Math.Round(g.Average(l => EnSoles(l.CostoUnitario, l.Moneda, l.TipoCambio)), 4));
@@ -70,7 +70,7 @@ namespace proy_back_Qbd.Services
             {
                 var lineas = await ctx.CompraProductos
                     .Where(d => d.CostoUnitario > 0 && (productos == null || productos.Contains(d.IdProducto)))
-                    .Select(d => new { Id = d.IdProducto, d.CostoUnitario, d.Compra!.Moneda, d.Compra.TipoCambio })
+                    .Select(d => new { Id = d.IdProducto, d.CostoUnitario, Moneda = (string?)d.Compra!.Moneda, TipoCambio = (decimal?)d.Compra.TipoCambio })
                     .ToListAsync();
                 var promedios = lineas.GroupBy(l => l.Id).ToDictionary(g => g.Key,
                     g => Math.Round(g.Average(l => EnSoles(l.CostoUnitario, l.Moneda, l.TipoCambio)), 4));
@@ -79,15 +79,61 @@ namespace proy_back_Qbd.Services
                     if (prod.Costo != promedios[prod.Id]) { prod.Costo = promedios[prod.Id]; nProd++; }
             }
 
-            if (nIns + nEmp + nProd > 0) await ctx.SaveChangesAsync();
-            return new Resultado(nIns, nEmp, nProd);
+            if (nIns + nEmp + nProd == 0) return new Resultado(0, 0, 0);
+
+            try
+            {
+                await ctx.SaveChangesAsync();
+                return new Resultado(nIns, nEmp, nProd);
+            }
+            catch (DbUpdateException)
+            {
+                // Algún costo no se pudo guardar (p. ej. no cabe en la columna): se guarda uno por uno
+                // para actualizar el resto y decir cuáles fallaron.
+                return await GuardarUnoPorUno(ctx);
+            }
         }
 
-        private static decimal EnSoles(decimal costo, string? moneda, decimal tipoCambio)
+        private static async Task<Resultado> GuardarUnoPorUno(ApiContext ctx)
+        {
+            var pendientes = ctx.ChangeTracker.Entries()
+                .Where(e => e.State == EntityState.Modified)
+                .Select(e => new { Entrada = e, Costo = e.Property("Costo").CurrentValue })
+                .ToList();
+            foreach (var p in pendientes) p.Entrada.State = EntityState.Unchanged;
+
+            int nIns = 0, nEmp = 0, nProd = 0;
+            var errores = new List<string>();
+            foreach (var p in pendientes)
+            {
+                p.Entrada.Property("Costo").CurrentValue = p.Costo;
+                p.Entrada.Property("Costo").IsModified = true;
+                try
+                {
+                    await ctx.SaveChangesAsync();
+                    switch (p.Entrada.Entity)
+                    {
+                        case Proy_back_QBD.Models.Insumo: nIns++; break;
+                        case Proy_back_QBD.Models.Empaque: nEmp++; break;
+                        default: nProd++; break;
+                    }
+                }
+                catch (DbUpdateException ex)
+                {
+                    p.Entrada.State = EntityState.Unchanged;
+                    var id = p.Entrada.Property("Id").CurrentValue;
+                    var nombre = p.Entrada.Entity.GetType().Name;
+                    errores.Add($"{nombre} {id}: costo {p.Costo} — {(ex.InnerException ?? ex).Message}");
+                }
+            }
+            return new Resultado(nIns, nEmp, nProd, errores);
+        }
+
+        private static decimal EnSoles(decimal costo, string? moneda, decimal? tipoCambio)
         {
             var m = (moneda ?? "").Trim().ToUpperInvariant();
             bool dolares = m == "USD" || m == "$" || m.StartsWith("DOLAR") || m.StartsWith("DÓLAR");
-            return dolares && tipoCambio > 0 ? costo * tipoCambio : costo;
+            return dolares && tipoCambio > 0 ? costo * tipoCambio.Value : costo;
         }
 
         private static decimal FactorPorKg(string? um) => (um ?? "").Trim().ToUpperInvariant() switch
