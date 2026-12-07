@@ -24,6 +24,9 @@ namespace Proy_back_QBD.Dto
         public string? Elaborado { get; set; }
         public string? CondicionAlmacenamiento { get; set; }
         public bool Descargado { get; set; }
+        /// <summary>Sede donde se elaboró el PI.</summary>
+        public int IdSede { get; set; }
+        public string? Sede { get; set; }
     }
     public class ConsumoPIRes
     {

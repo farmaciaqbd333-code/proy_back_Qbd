@@ -1434,6 +1434,8 @@ namespace proy_back_Qbd.Services
                     InsumoTipo = s.Insumo.Tipo,
                     InsumoUm = s.Insumo.UnidadMedida,
                     Elaborado = s.Elaborador != null ? s.Elaborador.Codigo : "",
+                    s.IdSede,
+                    SedeNombre = s.Sede != null ? s.Sede.Nombre : null,
                     Formula = s.InsumoProductoIntermedio
                         .Select(i => new { i.Porcentaje, i.CantidadUnidad, i.CantidadLote, i.Practica })
                         .ToList()
@@ -1481,7 +1483,9 @@ namespace proy_back_Qbd.Services
                     FechaVencimiento = s.FechaVencimiento,
                     Elaborado = s.Elaborado,
                     CondicionAlmacenamiento = s.CondicionAlmacenamiento,
-                    Descargado = tienePractModificado
+                    Descargado = tienePractModificado,
+                    IdSede = s.IdSede,
+                    Sede = s.SedeNombre
                 };
             }).ToList();
         }
