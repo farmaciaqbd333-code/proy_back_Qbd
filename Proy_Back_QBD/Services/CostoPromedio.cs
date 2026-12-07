@@ -38,95 +38,98 @@ namespace proy_back_Qbd.Services
         /// </summary>
         public static async Task<Resultado> Recalcular(ApiContext ctx, ICollection<int>? insumos, ICollection<int>? empaques, ICollection<int>? productos)
         {
+            var errores = new List<string>();
             int nIns = 0, nEmp = 0, nProd = 0;
+
+            // Dentro de una transacción (crear/editar orden) un UPDATE fallido la invalida: ahí se propaga el error.
+            bool enTransaccion = ctx.Database.CurrentTransaction != null;
+            // Proveedores no relacionales (pruebas en memoria) no admiten ExecuteUpdate.
+            bool relacional = ctx.Database.IsRelational();
 
             if (insumos is null || insumos.Count > 0)
             {
-                var lineas = await ctx.CompraInsumos
+                var lineas = await ctx.CompraInsumos.AsNoTracking()
                     .Where(d => d.CostoUnitario > 0 && (insumos == null || insumos.Contains(d.IdInsumo)))
                     .Select(d => new { Id = d.IdInsumo, d.CostoUnitario, Um = (string?)d.Um, Moneda = (string?)d.Compra!.Moneda, TipoCambio = (decimal?)d.Compra.TipoCambio })
                     .ToListAsync();
                 var promedios = lineas.GroupBy(l => l.Id).ToDictionary(g => g.Key,
                     g => Math.Round(g.Average(l => EnSoles(l.CostoUnitario, l.Moneda, l.TipoCambio) * FactorPorKg(l.Um)), 4));
                 var ids = promedios.Keys.ToList();
-                foreach (var ins in await ctx.Insumos.Where(i => ids.Contains(i.Id)).ToListAsync())
-                    if (ins.Costo != promedios[ins.Id]) { ins.Costo = promedios[ins.Id]; nIns++; }
+                var actuales = await ctx.Insumos.AsNoTracking().Where(i => ids.Contains(i.Id))
+                    .Select(i => new { i.Id, i.Costo }).ToListAsync();
+                foreach (var a in actuales.Where(a => a.Costo != promedios[a.Id]))
+                {
+                    decimal? nuevo = promedios[a.Id];
+                    if (await Actualizar(() => relacional
+                            ? ctx.Insumos.Where(i => i.Id == a.Id).ExecuteUpdateAsync(s => s.SetProperty(i => i.Costo, nuevo))
+                            : GuardarRastreado(ctx, ctx.Insumos, a.Id, x => x.Costo = nuevo), "MP", a.Id, nuevo, errores, enTransaccion)) nIns++;
+                }
             }
 
             if (empaques is null || empaques.Count > 0)
             {
-                var lineas = await ctx.CompraEmpaques
+                var lineas = await ctx.CompraEmpaques.AsNoTracking()
                     .Where(d => d.CostoUnitario > 0 && (empaques == null || empaques.Contains(d.IdEmpaque)))
                     .Select(d => new { Id = d.IdEmpaque, d.CostoUnitario, Moneda = (string?)d.Compra!.Moneda, TipoCambio = (decimal?)d.Compra.TipoCambio })
                     .ToListAsync();
                 var promedios = lineas.GroupBy(l => l.Id).ToDictionary(g => g.Key,
                     g => Math.Round(g.Average(l => EnSoles(l.CostoUnitario, l.Moneda, l.TipoCambio)), 4));
                 var ids = promedios.Keys.ToList();
-                foreach (var emp in await ctx.Empaques.Where(e => ids.Contains(e.Id)).ToListAsync())
-                    if (emp.Costo != promedios[emp.Id]) { emp.Costo = promedios[emp.Id]; nEmp++; }
+                var actuales = await ctx.Empaques.AsNoTracking().Where(e => ids.Contains(e.Id))
+                    .Select(e => new { e.Id, e.Costo }).ToListAsync();
+                foreach (var a in actuales.Where(a => a.Costo != promedios[a.Id]))
+                {
+                    decimal? nuevo = promedios[a.Id];
+                    if (await Actualizar(() => relacional
+                            ? ctx.Empaques.Where(e => e.Id == a.Id).ExecuteUpdateAsync(s => s.SetProperty(e => e.Costo, nuevo))
+                            : GuardarRastreado(ctx, ctx.Empaques, a.Id, x => x.Costo = nuevo), "ME", a.Id, nuevo, errores, enTransaccion)) nEmp++;
+                }
             }
 
             if (productos is null || productos.Count > 0)
             {
-                var lineas = await ctx.CompraProductos
+                var lineas = await ctx.CompraProductos.AsNoTracking()
                     .Where(d => d.CostoUnitario > 0 && (productos == null || productos.Contains(d.IdProducto)))
                     .Select(d => new { Id = d.IdProducto, d.CostoUnitario, Moneda = (string?)d.Compra!.Moneda, TipoCambio = (decimal?)d.Compra.TipoCambio })
                     .ToListAsync();
                 var promedios = lineas.GroupBy(l => l.Id).ToDictionary(g => g.Key,
                     g => Math.Round(g.Average(l => EnSoles(l.CostoUnitario, l.Moneda, l.TipoCambio)), 4));
                 var ids = promedios.Keys.ToList();
-                foreach (var prod in await ctx.Productos.Where(p => ids.Contains(p.Id)).ToListAsync())
-                    if (prod.Costo != promedios[prod.Id]) { prod.Costo = promedios[prod.Id]; nProd++; }
+                var actuales = await ctx.Productos.AsNoTracking().Where(p => ids.Contains(p.Id))
+                    .Select(p => new { p.Id, p.Costo }).ToListAsync();
+                foreach (var a in actuales.Where(a => a.Costo != promedios[a.Id]))
+                {
+                    decimal? nuevo = promedios[a.Id];
+                    if (await Actualizar(() => relacional
+                            ? ctx.Productos.Where(p => p.Id == a.Id).ExecuteUpdateAsync(s => s.SetProperty(p => p.Costo, nuevo))
+                            : GuardarRastreado(ctx, ctx.Productos, a.Id, x => x.Costo = nuevo), "PT", a.Id, nuevo, errores, enTransaccion)) nProd++;
+                }
             }
 
-            if (nIns + nEmp + nProd == 0) return new Resultado(0, 0, 0);
-
-            try
-            {
-                await ctx.SaveChangesAsync();
-                return new Resultado(nIns, nEmp, nProd);
-            }
-            catch (DbUpdateException)
-            {
-                // Algún costo no se pudo guardar (p. ej. no cabe en la columna): se guarda uno por uno
-                // para actualizar el resto y decir cuáles fallaron.
-                return await GuardarUnoPorUno(ctx);
-            }
+            return new Resultado(nIns, nEmp, nProd, errores);
         }
 
-        private static async Task<Resultado> GuardarUnoPorUno(ApiContext ctx)
+        private static async Task<int> GuardarRastreado<T>(ApiContext ctx, DbSet<T> set, int id, Action<T> cambio) where T : class
         {
-            var pendientes = ctx.ChangeTracker.Entries()
-                .Where(e => e.State == EntityState.Modified)
-                .Select(e => new { Entrada = e, Costo = e.Property("Costo").CurrentValue })
-                .ToList();
-            foreach (var p in pendientes) p.Entrada.State = EntityState.Unchanged;
+            var entidad = await set.FindAsync(id);
+            if (entidad == null) return 0;
+            cambio(entidad);
+            return await ctx.SaveChangesAsync();
+        }
 
-            int nIns = 0, nEmp = 0, nProd = 0;
-            var errores = new List<string>();
-            foreach (var p in pendientes)
+        /// <summary>Ejecuta un UPDATE; si falla (p. ej. el costo no cabe en la columna) lo anota y sigue.</summary>
+        private static async Task<bool> Actualizar(Func<Task<int>> update, string familia, int id, decimal? costo, List<string> errores, bool propagar)
+        {
+            try
             {
-                p.Entrada.Property("Costo").CurrentValue = p.Costo;
-                p.Entrada.Property("Costo").IsModified = true;
-                try
-                {
-                    await ctx.SaveChangesAsync();
-                    switch (p.Entrada.Entity)
-                    {
-                        case Proy_back_QBD.Models.Insumo: nIns++; break;
-                        case Proy_back_QBD.Models.Empaque: nEmp++; break;
-                        default: nProd++; break;
-                    }
-                }
-                catch (DbUpdateException ex)
-                {
-                    p.Entrada.State = EntityState.Unchanged;
-                    var id = p.Entrada.Property("Id").CurrentValue;
-                    var nombre = p.Entrada.Entity.GetType().Name;
-                    errores.Add($"{nombre} {id}: costo {p.Costo} — {(ex.InnerException ?? ex).Message}");
-                }
+                return await update() > 0;
             }
-            return new Resultado(nIns, nEmp, nProd, errores);
+            catch (Exception ex)
+            {
+                if (propagar) throw;
+                errores.Add($"{familia} {id}: costo {costo} — {(ex.InnerException ?? ex).Message}");
+                return false;
+            }
         }
 
         private static decimal EnSoles(decimal costo, string? moneda, decimal? tipoCambio)
