@@ -262,6 +262,7 @@ namespace proy_back_Qbd.Services
         };
 
         public Task<CostoPromedio.Resultado> RecalcularCostos() => CostoPromedio.RecalcularTodos(_context);
+        public Task<CostoDetalle.Resultado> DetalleCosto(string familia, int id) => CostoDetalle.Obtener(_context, familia, id);
 
         public async Task<List<OrdenesYComprasRes>> ListaOrdenesDeCompras(int idSede)
         {

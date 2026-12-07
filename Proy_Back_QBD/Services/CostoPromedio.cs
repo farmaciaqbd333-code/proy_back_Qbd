@@ -132,14 +132,14 @@ namespace proy_back_Qbd.Services
             }
         }
 
-        private static decimal EnSoles(decimal costo, string? moneda, decimal? tipoCambio)
+        internal static decimal EnSoles(decimal costo, string? moneda, decimal? tipoCambio)
         {
             var m = (moneda ?? "").Trim().ToUpperInvariant();
             bool dolares = m == "USD" || m == "$" || m.StartsWith("DOLAR") || m.StartsWith("DÓLAR");
             return dolares && tipoCambio > 0 ? costo * tipoCambio.Value : costo;
         }
 
-        private static decimal FactorPorKg(string? um) => (um ?? "").Trim().ToUpperInvariant() switch
+        internal static decimal FactorPorKg(string? um) => (um ?? "").Trim().ToUpperInvariant() switch
         {
             "G" or "GR" or "GRS" or "GRAMO" or "GRAMOS" or "ML" or "MILILITRO" or "MILILITROS" => 1000m,
             "MG" => 1_000_000m,

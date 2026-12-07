@@ -26,6 +26,13 @@ namespace proy_back_Qbd.Controllers
                 public async Task<IActionResult> RecalcularCostos() => Ok(await _serviceOC.RecalcularCostos());
 
                 /// <summary>
+                /// Detalle del costo de un maestro: compras que entran en el promedio y cómo se convierte cada una.
+                /// familia: MP, PI, ME o PT.
+                /// </summary>
+                [HttpGet("costo-detalle/{familia}/{id:int}")]
+                public async Task<IActionResult> DetalleCosto(string familia, int id) => Ok(await _serviceOC.DetalleCosto(familia, id));
+
+                /// <summary>
                 /// Listar ordenes de compra
                 /// </summary>
                 [HttpGet]
