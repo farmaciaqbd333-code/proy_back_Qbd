@@ -10,6 +10,7 @@ using Proy_back_QBD.Dto;
 using Proy_back_QBD.Interface;
 using Proy_back_QBD.Models;
 using Proy_back_QBD.Request;
+using Proy_back_QBD.Services;
 
 namespace proy_back_Qbd.Services
 {
@@ -271,7 +272,7 @@ namespace proy_back_Qbd.Services
         {
             await using var transaction = await _context.Database.BeginTransactionAsync();
 
-            var ahora = DateTime.UtcNow;
+            var ahora = EstadoTurno.AhoraLima();
 
             try
             {
@@ -321,22 +322,13 @@ namespace proy_back_Qbd.Services
 
                 if (productoIntermedio.FechaEmision.HasValue)
                 {
-                    productoIntermedio.FechaEmision = productoIntermedio.FechaEmision.Value.Kind switch
-                    {
-                        DateTimeKind.Unspecified => DateTime.SpecifyKind(productoIntermedio.FechaEmision.Value, DateTimeKind.Utc),
-                        DateTimeKind.Local => productoIntermedio.FechaEmision.Value.ToUniversalTime(),
-                        _ => productoIntermedio.FechaEmision.Value
-                    };
+                    // El front manda el instante en UTC ("...Z"); la BD guarda hora de Lima, como el resto de fechas.
+                    productoIntermedio.FechaEmision = EstadoTurno.ALima(productoIntermedio.FechaEmision.Value);
                 }
 
                 if (productoIntermedio.FechaVencimiento.HasValue)
                 {
-                    productoIntermedio.FechaVencimiento = productoIntermedio.FechaVencimiento.Value.Kind switch
-                    {
-                        DateTimeKind.Unspecified => DateTime.SpecifyKind(productoIntermedio.FechaVencimiento.Value, DateTimeKind.Utc),
-                        DateTimeKind.Local => productoIntermedio.FechaVencimiento.Value.ToUniversalTime(),
-                        _ => productoIntermedio.FechaVencimiento.Value
-                    };
+                    productoIntermedio.FechaVencimiento = EstadoTurno.ALima(productoIntermedio.FechaVencimiento.Value);
                 }
 
                 _context.ProductosIntermedios.Add(productoIntermedio);
@@ -616,7 +608,7 @@ namespace proy_back_Qbd.Services
         {
             await using var transaction = await _context.Database.BeginTransactionAsync();
 
-            var ahora = DateTime.UtcNow;
+            var ahora = EstadoTurno.AhoraLima();
 
             try
             {
@@ -774,22 +766,13 @@ namespace proy_back_Qbd.Services
 
                 if (productoIntermedio.FechaEmision.HasValue)
                 {
-                    productoIntermedio.FechaEmision = productoIntermedio.FechaEmision.Value.Kind switch
-                    {
-                        DateTimeKind.Unspecified => DateTime.SpecifyKind(productoIntermedio.FechaEmision.Value, DateTimeKind.Utc),
-                        DateTimeKind.Local => productoIntermedio.FechaEmision.Value.ToUniversalTime(),
-                        _ => productoIntermedio.FechaEmision.Value
-                    };
+                    // El front manda el instante en UTC ("...Z"); la BD guarda hora de Lima, como el resto de fechas.
+                    productoIntermedio.FechaEmision = EstadoTurno.ALima(productoIntermedio.FechaEmision.Value);
                 }
 
                 if (productoIntermedio.FechaVencimiento.HasValue)
                 {
-                    productoIntermedio.FechaVencimiento = productoIntermedio.FechaVencimiento.Value.Kind switch
-                    {
-                        DateTimeKind.Unspecified => DateTime.SpecifyKind(productoIntermedio.FechaVencimiento.Value, DateTimeKind.Utc),
-                        DateTimeKind.Local => productoIntermedio.FechaVencimiento.Value.ToUniversalTime(),
-                        _ => productoIntermedio.FechaVencimiento.Value
-                    };
+                    productoIntermedio.FechaVencimiento = EstadoTurno.ALima(productoIntermedio.FechaVencimiento.Value);
                 }
 
                 // ============================================================
@@ -1104,7 +1087,7 @@ namespace proy_back_Qbd.Services
         {
             await using var transaction = await _context.Database.BeginTransactionAsync();
 
-            var ahora = DateTime.UtcNow;
+            var ahora = EstadoTurno.AhoraLima();
 
             try
             {

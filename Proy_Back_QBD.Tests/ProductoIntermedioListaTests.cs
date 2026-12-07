@@ -29,6 +29,7 @@ public class ProductoIntermedioListaTests
             Tipo = "PI-F%",
             ModificadorId = null
         });
+        contexto.Sedes.AddRange(new Sede { Id = 15, Nombre = "CENTRAL" }, new Sede { Id = 1, Nombre = "LIMA" });
         contexto.ProductosIntermedios.AddRange(
             new ProductoIntermedio { Id = 1, Lote = "PI1", IdInsumo = 397, LoteEstandar = 100, LoteEstTotal = 100, Um = "KG", IdSede = 15, IdCreador = 1, CondicionAlmacenamiento = "15°C - 25°C" },
             new ProductoIntermedio { Id = 2, Lote = "PI2", IdInsumo = 397, LoteEstandar = 100, Um = "G", IdSede = 1, IdCreador = 1 });
@@ -56,6 +57,8 @@ public class ProductoIntermedioListaTests
         Assert.Equal("G", fila.Um);
         Assert.Equal(100m, fila.Cantidad);
         Assert.True(fila.Descargado);
+        Assert.Equal(15, fila.IdSede);
+        Assert.Equal("CENTRAL", fila.Sede);
     }
 
     [Fact]
