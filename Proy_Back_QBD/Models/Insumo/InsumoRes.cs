@@ -36,6 +36,8 @@ namespace Proy_back_QBD.Dto.Insumo
         public bool? Refrigerado { get; set; }
         public string? Pdf { get; set; }
         public decimal? Densidad { get; set; }
+        /// <summary>Especificaciones del PI (null si no tiene o no es PI).</summary>
+        public EspecificacionesPi? Especificaciones { get; set; }
         public string? CodigoUbicacion { get; set; }
         public string? Clasificacion { get; set; }
         public string? Tipo { get; set; }
@@ -63,6 +65,8 @@ namespace Proy_back_QBD.Dto.Insumo
         public bool? Refrigerado { get; set; }
         public string? Pdf { get; set; }
         public decimal? Densidad { get; set; }
+        /// <summary>Especificaciones del PI (null si no tiene o no es PI).</summary>
+        public EspecificacionesPi? Especificaciones { get; set; }
     }
     public class InsumoFormR
     {

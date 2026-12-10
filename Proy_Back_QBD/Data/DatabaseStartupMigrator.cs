@@ -83,6 +83,22 @@ namespace Proy_back_QBD.Data
                 }
                 try
                 {
+                    // Especificaciones de los PI (guía de fabricación)
+                    db.Database.ExecuteSqlRaw(@"
+                        ALTER TABLE IF EXISTS insumos ADD COLUMN IF NOT EXISTS espec_descripcion text;
+                        ALTER TABLE IF EXISTS insumos ADD COLUMN IF NOT EXISTS espec_unidad text;
+                        ALTER TABLE IF EXISTS insumos ADD COLUMN IF NOT EXISTS espec_peso_promedio numeric;
+                        ALTER TABLE IF EXISTS insumos ADD COLUMN IF NOT EXISTS espec_tolerancia numeric;
+                        ALTER TABLE IF EXISTS insumos ADD COLUMN IF NOT EXISTS espec_peso_capsula_vacia numeric;
+                        ALTER TABLE IF EXISTS insumos ADD COLUMN IF NOT EXISTS espec_desintegracion text;");
+                    Console.WriteLine("--> Base de datos: columnas espec_* de insumos verificadas/creadas.");
+                }
+                catch (Exception exEspPi)
+                {
+                    Console.WriteLine($"DB Auto-migration error (insumos.espec_*): {exEspPi.Message}");
+                }
+                try
+                {
                     // Imagen del comprobante de pago (voucher) de cada orden de compra
                     db.Database.ExecuteSqlRaw(@"ALTER TABLE IF EXISTS compra ADD COLUMN IF NOT EXISTS img_pago text;");
                     Console.WriteLine("--> Base de datos: columna compra.img_pago verificada/creada.");

@@ -32,6 +32,8 @@ namespace Proy_back_QBD.Dto.Insumo
         public string? CodigoUbicacion { get; set; }
         public string? Clasificacion { get; set; }
         public string? Tipo { get; set; }
+        /// <summary>Solo PI. Si viene null no se toca lo guardado.</summary>
+        public EspecificacionesPi? Especificaciones { get; set; }
     }
     public class InsumoUpdateReq
     {
@@ -59,5 +61,20 @@ namespace Proy_back_QBD.Dto.Insumo
         public string? CodigoUbicacion { get; set; }
         public string? Clasificacion { get; set; }
         public string? Tipo { get; set; }
+        /// <summary>Solo PI. Si viene null no se toca lo guardado.</summary>
+        public EspecificacionesPi? Especificaciones { get; set; }
+    }
+
+    /// <summary>Especificaciones del PI tal como salen en la guía de fabricación (p. ej. encapsulado).</summary>
+    public class EspecificacionesPi
+    {
+        public string? Descripcion { get; set; }
+        /// <summary>Unidad de los pesos, p. ej. "mg/Cáp.".</summary>
+        public string? Unidad { get; set; }
+        public decimal? PesoPromedio { get; set; }
+        /// <summary>Tolerancia en % del peso promedio (da el rango mínimo - máximo).</summary>
+        public decimal? Tolerancia { get; set; }
+        public decimal? PesoCapsulaVacia { get; set; }
+        public string? Desintegracion { get; set; }
     }
 }

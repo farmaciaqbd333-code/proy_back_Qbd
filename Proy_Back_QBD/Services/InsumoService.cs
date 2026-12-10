@@ -43,6 +43,7 @@ namespace Proy_back_QBD.Services
                     insumo.IdFamilia = mpFam?.Id ?? 1;
                 }
             }
+            GuardarEspecificaciones(insumo, request.Especificaciones);
             await _context.SaveChangesAsync();
             return insumo;
         }
@@ -76,10 +77,34 @@ namespace Proy_back_QBD.Services
                     insumo.IdFamilia = mpFam?.Id ?? 1;
                 }
             }
+            GuardarEspecificaciones(insumo, request.Especificaciones);
             _context.Insumos.Add(insumo);
             await _context.SaveChangesAsync();
             return insumo;
         }
+
+        private static bool EsPi(Insumo i) =>
+            string.Equals(i.Clasificacion, "PI", StringComparison.OrdinalIgnoreCase) || (i.Tipo?.StartsWith("PI", StringComparison.OrdinalIgnoreCase) ?? false);
+
+        /// <summary>
+        /// Guarda las especificaciones solo si el insumo es PI. null = no tocar lo guardado;
+        /// todo vacío = borrar. Si llegan para un insumo que no es PI, se borran.
+        /// </summary>
+        public static void GuardarEspecificaciones(Insumo insumo, EspecificacionesPi? esp)
+        {
+            if (esp == null) return;
+            bool vacio = string.IsNullOrWhiteSpace(esp.Descripcion) && string.IsNullOrWhiteSpace(esp.Desintegracion)
+                && esp.PesoPromedio == null && esp.Tolerancia == null && esp.PesoCapsulaVacia == null;
+            if (!EsPi(insumo) || vacio) esp = new EspecificacionesPi();
+            insumo.EspecDescripcion = Texto(esp.Descripcion);
+            insumo.EspecUnidad = Texto(esp.Unidad);
+            insumo.EspecPesoPromedio = esp.PesoPromedio;
+            insumo.EspecTolerancia = esp.Tolerancia;
+            insumo.EspecPesoCapsulaVacia = esp.PesoCapsulaVacia;
+            insumo.EspecDesintegracion = Texto(esp.Desintegracion);
+        }
+
+        private static string? Texto(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
 
         public async Task<Insumo?> Eliminar(int id)
         {
@@ -155,7 +180,19 @@ namespace Proy_back_QBD.Services
                                                 Pdf = s.Pdf,
                                                 Densidad = s.Densidad,
                                                 Clasificacion = s.Clasificacion,
-                                                Tipo = s.Tipo
+                                                Tipo = s.Tipo,
+                                                Especificaciones = s.EspecDescripcion != null || s.EspecPesoPromedio != null || s.EspecTolerancia != null
+                                                    || s.EspecPesoCapsulaVacia != null || s.EspecDesintegracion != null
+                                                    ? new EspecificacionesPi
+                                                    {
+                                                        Descripcion = s.EspecDescripcion,
+                                                        Unidad = s.EspecUnidad,
+                                                        PesoPromedio = s.EspecPesoPromedio,
+                                                        Tolerancia = s.EspecTolerancia,
+                                                        PesoCapsulaVacia = s.EspecPesoCapsulaVacia,
+                                                        Desintegracion = s.EspecDesintegracion,
+                                                    }
+                                                    : null
                                             })
                                             .ToListAsync();
             if (response == null)
@@ -191,7 +228,19 @@ namespace Proy_back_QBD.Services
                                                 Fotosensible = s.Fotosensible,
                                                 Refrigerado = s.Refrigerado,
                                                 Pdf = s.Pdf,
-                                                Densidad = s.Densidad
+                                                Densidad = s.Densidad,
+                                                Especificaciones = s.EspecDescripcion != null || s.EspecPesoPromedio != null || s.EspecTolerancia != null
+                                                    || s.EspecPesoCapsulaVacia != null || s.EspecDesintegracion != null
+                                                    ? new EspecificacionesPi
+                                                    {
+                                                        Descripcion = s.EspecDescripcion,
+                                                        Unidad = s.EspecUnidad,
+                                                        PesoPromedio = s.EspecPesoPromedio,
+                                                        Tolerancia = s.EspecTolerancia,
+                                                        PesoCapsulaVacia = s.EspecPesoCapsulaVacia,
+                                                        Desintegracion = s.EspecDesintegracion,
+                                                    }
+                                                    : null
                                             })
                                             .FirstOrDefaultAsync(s => s.Id == id);
             if (response == null)

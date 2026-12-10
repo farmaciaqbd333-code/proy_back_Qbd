@@ -36,6 +36,13 @@ namespace Proy_back_QBD.Models
         [Column("refrigerado")] public bool? Refrigerado { get; set; } = false;
         [Column("pdf")] public string? Pdf { get; set; }
         [Column("densidad")] public decimal? Densidad { get; set; }
+        // Especificaciones del PI (guía de fabricación). Solo para PI; en MP quedan vacías.
+        [Column("espec_descripcion")] public string? EspecDescripcion { get; set; }
+        [Column("espec_unidad")] public string? EspecUnidad { get; set; }
+        [Column("espec_peso_promedio")] public decimal? EspecPesoPromedio { get; set; }
+        [Column("espec_tolerancia")] public decimal? EspecTolerancia { get; set; }
+        [Column("espec_peso_capsula_vacia")] public decimal? EspecPesoCapsulaVacia { get; set; }
+        [Column("espec_desintegracion")] public string? EspecDesintegracion { get; set; }
         [Column("clasificacion")] public string? Clasificacion { get; set; } = "MP";
         [Column("tipo")] public string? Tipo { get; set; }
         public Usuario Creador { get; set; } = null!;
