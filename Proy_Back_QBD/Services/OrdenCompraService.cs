@@ -351,6 +351,7 @@ namespace proy_back_Qbd.Services
                 compra.Familia = Familia;
                 compra.Valor = valorTotal;
                 compra.Total = request.Igv ? (compra.Valor * 1.18m) + request.Isc + request.Icbp : compra.Valor + request.Isc + request.Icbp;
+                await SaltarNumerosOcupados();
                 _context.Compras.Add(compra);
                 await _context.SaveChangesAsync();
 
@@ -453,6 +454,28 @@ namespace proy_back_Qbd.Services
         }
 
         /// <summary>
+        /// Si el siguiente número de orden ya está ocupado (órdenes antiguas migradas con su número,
+        /// p. ej. OC918-OC947 de 2024), adelanta el contador al primer número libre. Así la numeración
+        /// sigue seguida y salta sola los números tomados, sin chocar al guardar.
+        /// </summary>
+        private async Task SaltarNumerosOcupados()
+        {
+            await _context.Database.ExecuteSqlRawAsync(@"
+                SELECT setval(x.seq, x.libre, false)
+                FROM (
+                    SELECT s.seq, s.siguiente,
+                           (SELECT MIN(n)
+                            FROM generate_series(s.siguiente, s.siguiente + 20000) AS n
+                            WHERE NOT EXISTS (SELECT 1 FROM compra c WHERE c.id = n)) AS libre
+                    FROM (
+                        SELECT q.seq, COALESCE(pg_sequence_last_value(q.seq), 0) + 1 AS siguiente
+                        FROM (SELECT pg_get_serial_sequence('compra', 'id')::regclass AS seq) q
+                    ) s
+                ) x
+                WHERE x.libre IS NOT NULL AND x.libre > x.siguiente");
+        }
+
+        /// <summary>
         /// Si la orden eliminada era la última creada, retrocede el contador para que la
         /// siguiente reutilice el número. Solo actúa si nadie tomó un número mientras tanto.
         /// </summary>
@@ -460,8 +483,10 @@ namespace proy_back_Qbd.Services
         {
             try
             {
+                // Vuelve al número anterior a la orden borrada (no al más alto de la tabla: hay
+                // órdenes antiguas migradas con números altos, p. ej. OC918-OC947 de 2024)
                 await _context.Database.ExecuteSqlInterpolatedAsync($@"
-                    SELECT setval(s.seq, GREATEST((SELECT COALESCE(MAX(id), 0) FROM compra), 1))
+                    SELECT setval(s.seq, GREATEST((SELECT COALESCE(MAX(id), 0) FROM compra WHERE id < {idEliminado}), 1))
                     FROM (SELECT pg_get_serial_sequence('compra', 'id')::regclass AS seq) s
                     WHERE pg_sequence_last_value(s.seq) = {idEliminado}");
             }
