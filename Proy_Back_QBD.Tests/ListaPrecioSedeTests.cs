@@ -249,4 +249,69 @@ public class ListaPrecioSedeTests
         var p1 = await ctx.ListaPrecios.AsNoTracking().FirstAsync(p => p.Id == 1);
         await Assert.ThrowsAsync<BadRequestException>(() => s.Actualizar(1, Req(p1, 30m, 33m, 60m), sedeId: 99));
     }
+
+    [Fact]
+    public async Task Importar_MismoProductoDosVecesDesdeUnaSede_UnSoloPrecioDeSedeConLaUltimaFila()
+    {
+        var ctx = await Datos();
+        var s = new ListaPrecioService(ctx);
+
+        var res = await s.Importar(new ListaPrecioImportReq
+        {
+            SedeId = 2,
+            Filas = new()
+            {
+                new ListaPrecioImportFila { Id = 1, Producto = "ABLANDADOR 20 ML", CodigoA = "A001", PrecioA = 28m, PrecioB = 30m, PrecioC = 54m },
+                new ListaPrecioImportFila { Producto = "ABLANDADOR 20 ML", CodigoA = "A001", PrecioA = 31m, PrecioB = 30m, PrecioC = 54m },
+            },
+        });
+
+        Assert.Empty(res.Errores);
+        var propios = ctx.ListaPreciosSede.Where(x => x.ListaPrecioId == 1 && x.SedeId == 2).ToList();
+        Assert.Single(propios);
+        Assert.Equal(31m, propios[0].PrecioA);
+    }
+
+    [Fact]
+    public async Task Importar_CodigoGuion_NoJuntaFilasDistintasEnUnMismoProducto()
+    {
+        var ctx = await Datos();
+        ctx.ListaPrecios.Add(new ListaPrecio { Id = 3, Producto = "PRODUCTO CON GUION", CodigoA = "-", PrecioA = 5m, Activo = true });
+        await ctx.SaveChangesAsync();
+        var s = new ListaPrecioService(ctx);
+
+        var res = await s.Importar(new ListaPrecioImportReq
+        {
+            Filas = new()
+            {
+                new ListaPrecioImportFila { Producto = "FM UREA 10% CREMA / 60 G", CodigoA = "-", PrecioA = 20m },
+                new ListaPrecioImportFila { Producto = "FM THC 30 MG/ML / 10 ML", CodigoA = "-", PrecioA = 90m },
+            },
+        });
+
+        Assert.Equal(2, res.Creados);
+        Assert.Equal(5m, ctx.ListaPrecios.Single(p => p.Id == 3).PrecioA); // el producto con "-" no se tocó
+    }
+
+    [Fact]
+    public async Task Importar_SinIdNiCodigo_ActualizaPorNombreEnVezDeDuplicar()
+    {
+        var ctx = await Datos();
+        var s = new ListaPrecioService(ctx);
+
+        var res = await s.Importar(new ListaPrecioImportReq
+        {
+            Filas = new()
+            {
+                new ListaPrecioImportFila { Producto = "aciclovir  120 g", PrecioA = 66m, PrecioB = 70m, PrecioC = 150m },
+                new ListaPrecioImportFila { Producto = "PRODUCTO NUEVO", PrecioA = 10m },
+                new ListaPrecioImportFila { Producto = "PRODUCTO NUEVO", PrecioA = 12m }, // repetido en el Excel: actualiza el recién creado
+            },
+        });
+
+        Assert.Equal((1, 2), (res.Creados, res.Actualizados));
+        Assert.Equal(66m, ctx.ListaPrecios.Single(p => p.Id == 2).PrecioA);
+        Assert.Equal(12m, ctx.ListaPrecios.Single(p => p.Producto == "PRODUCTO NUEVO").PrecioA);
+        Assert.Equal(3, ctx.ListaPrecios.Count());
+    }
 }

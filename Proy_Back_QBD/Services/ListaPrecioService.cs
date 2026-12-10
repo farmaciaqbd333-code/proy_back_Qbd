@@ -191,8 +191,13 @@ namespace proy_back_Qbd.Services
 
             var existentes = await _context.ListaPrecios.Where(p => p.Activo).ToListAsync();
             var porId = existentes.ToDictionary(p => p.Id);
-            var porCodigoA = existentes.Where(p => !string.IsNullOrWhiteSpace(p.CodigoA))
-                .GroupBy(p => p.CodigoA!.Trim())
+            var porCodigoA = existentes.Where(p => Codigo(p.CodigoA) != null)
+                .GroupBy(p => Codigo(p.CodigoA)!)
+                .ToDictionary(g => g.Key, g => g.First());
+            // Sin ID ni código: se busca por nombre (solo si el nombre es único en la lista).
+            var porNombre = existentes.Where(p => NombreClave(p.Producto) != null)
+                .GroupBy(p => NombreClave(p.Producto)!)
+                .Where(g => g.Count() == 1)
                 .ToDictionary(g => g.Key, g => g.First());
 
             int creados = 0, actualizados = 0, sinCambios = 0;
@@ -211,8 +216,10 @@ namespace proy_back_Qbd.Services
 
                 ListaPrecio? item = null;
                 if (f.Id.HasValue && f.Id.Value > 0) porId.TryGetValue(f.Id.Value, out item);
-                var codA = Texto(f.CodigoA);
+                var codA = Codigo(f.CodigoA);
                 if (item == null && codA != null) porCodigoA.TryGetValue(codA, out item);
+                var nombre = NombreClave(f.Producto);
+                if (item == null && nombre != null) porNombre.TryGetValue(nombre, out item);
 
                 if (item == null)
                 {
@@ -225,6 +232,7 @@ namespace proy_back_Qbd.Services
                     Aplicar(item, f);
                     _context.ListaPrecios.Add(item);
                     if (codA != null) porCodigoA[codA] = item;
+                    if (nombre != null) porNombre[nombre] = item; // si el nombre se repite en el Excel, la otra fila lo actualiza
                     creados++;
                     if (sedeOrigenNoCentral.HasValue) envios.Add((item, sedeOrigenNoCentral.Value));
                     AgregarEnvios(f.EnviarSedes, "ENVIAR A SEDES", item, sedes, envios, errores, filaExcel);
@@ -243,7 +251,9 @@ namespace proy_back_Qbd.Services
                 {
                     (item.PrecioS, item.PrecioA, item.PrecioB, item.PrecioC) = general;
                     propios.TryGetValue(item.Id, out var propio);
-                    cambiaPrecioSede = GuardarPrecioSede(item, sedeId.Value, propio, f);
+                    cambiaPrecioSede = GuardarPrecioSede(item, sedeId.Value, propio, f, out var quedo);
+                    // Si el mismo producto viene otra vez en el Excel, se actualiza este mismo precio de sede (no se crea otro).
+                    if (quedo != null) propios[item.Id] = quedo; else propios.Remove(item.Id);
                 }
                 else if (request.TodasLasSedes)
                 {
@@ -396,8 +406,13 @@ namespace proy_back_Qbd.Services
         /// Guarda los precios de <paramref name="r"/> como precio propio de la sede. Si son iguales al general,
         /// la sede deja de tener precio propio. Devuelve true si cambió el precio que ve la sede.
         /// </summary>
-        private bool GuardarPrecioSede(ListaPrecio general, int sedeId, ListaPrecioSede? propio, ListaPrecioReq r)
+        private bool GuardarPrecioSede(ListaPrecio general, int sedeId, ListaPrecioSede? propio, ListaPrecioReq r) =>
+            GuardarPrecioSede(general, sedeId, propio, r, out _);
+
+        /// <param name="quedo">El precio propio de la sede que queda tras guardar (null si se quitó).</param>
+        private bool GuardarPrecioSede(ListaPrecio general, int sedeId, ListaPrecioSede? propio, ListaPrecioReq r, out ListaPrecioSede? quedo)
         {
+            quedo = null;
             bool antesIgual = propio == null
                 ? PreciosPorSede.MismosPrecios(general, r.PrecioS, r.PrecioA, r.PrecioB, r.PrecioC)
                 : PreciosPorSede.Iguales(propio.PrecioS, r.PrecioS) && PreciosPorSede.Iguales(propio.PrecioA, r.PrecioA)
@@ -418,6 +433,7 @@ namespace proy_back_Qbd.Services
             propio.PrecioB = r.PrecioB;
             propio.PrecioC = r.PrecioC;
             propio.FechaModificacion = DateTime.Now;
+            quedo = propio;
             return !antesIgual;
         }
 
@@ -469,6 +485,28 @@ namespace proy_back_Qbd.Services
         }
 
         private static string? Texto(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
+
+        /// <summary>Código de lista para buscar: "-", "0", "N/A", etc. cuentan como "sin código".</summary>
+        public static string? Codigo(string? v)
+        {
+            var t = Texto(v);
+            if (t == null) return null;
+            var sinRelleno = t.Trim('-', '—', '–', '.', '_', ' ', '/');
+            if (sinRelleno.Length == 0) return null;
+            var u = t.ToUpperInvariant();
+            return u is "0" or "N/A" or "NA" or "S/C" or "SC" or "SIN CODIGO" or "SIN CÓDIGO" ? null : t;
+        }
+
+        /// <summary>Nombre del producto normalizado para comparar (mayúsculas, sin tildes ni espacios repetidos).</summary>
+        public static string? NombreClave(string? v)
+        {
+            var t = Texto(v);
+            if (t == null) return null;
+            var sinTildes = new string(t.Normalize(System.Text.NormalizationForm.FormD)
+                .Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark)
+                .ToArray()).ToUpperInvariant();
+            return System.Text.RegularExpressions.Regex.Replace(sinTildes, @"\s+", " ").Trim();
+        }
 
         private static string? Mayus(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim().ToUpper();
     }
