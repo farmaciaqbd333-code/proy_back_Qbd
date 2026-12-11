@@ -48,6 +48,25 @@ namespace Proy_back_QBD.Data
                 }
                 try
                 {
+                    // Desviación estándar (control de calidad) de cada fórmula elaborada, aparte de observaciones
+                    db.Database.ExecuteSqlRaw(@"
+                        CREATE TABLE IF NOT EXISTS control_calidad_formula (
+                            id SERIAL PRIMARY KEY,
+                            laboratorio_id INT NOT NULL,
+                            sede_id INT NOT NULL,
+                            datos TEXT NOT NULL,
+                            modificador_id INT NOT NULL,
+                            fecha_modificacion TIMESTAMP NOT NULL,
+                            UNIQUE (laboratorio_id, sede_id)
+                        );");
+                    Console.WriteLine("--> Base de datos: tabla control_calidad_formula verificada/creada.");
+                }
+                catch (Exception exCc)
+                {
+                    Console.WriteLine($"DB Auto-migration error (control_calidad_formula): {exCc.Message}");
+                }
+                try
+                {
                     // Horario rotativo: un horario por día de la semana (0 = domingo … 6 = sábado).
                     // Un usuario sin filas aquí sigue con su horario fijo de la tabla usuarios.
                     db.Database.ExecuteSqlRaw(@"

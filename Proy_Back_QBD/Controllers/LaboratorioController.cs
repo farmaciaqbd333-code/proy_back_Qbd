@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
+using Proy_back_QBD.Security;
 using Microsoft.Extensions.Logging;
 using Proy_back_QBD.Dto.Productos;
 using Proy_back_QBD.Dto.Response;
@@ -83,6 +85,46 @@ namespace Proy_back_QBD.Controllers
             return Ok(response);
         }
 
+
+        /// <summary>Desviación estándar (control de calidad) guardada de la fórmula. 204 si aún no tiene.</summary>
+        [HttpGet("control-calidad/{labId}/{sedeId}")]
+        [SwaggerResponse(200, "Operación exitosa", typeof(ControlCalidadFormulaRes))]
+        public async Task<IActionResult> ObtenerControlCalidad(int labId, int sedeId)
+        {
+            ControlCalidadFormulaRes? response = await _labService.ObtenerControlCalidad(labId, sedeId);
+            return response == null ? NoContent() : Ok(response);
+        }
+
+        /// <summary>Crea o reemplaza la desviación estándar de la fórmula.</summary>
+        [HttpPut("control-calidad/{labId}/{sedeId}")]
+        [SwaggerResponse(200, "Operación exitosa", typeof(ControlCalidadFormulaRes))]
+        public async Task<IActionResult> GuardarControlCalidad(int labId, int sedeId, [FromBody] ControlCalidadFormulaReq request)
+        {
+            if (request == null || !DatosControlValidos(request.Datos))
+            {
+                return BadRequest("Datos de desviación estándar inválidos");
+            }
+            ControlCalidadFormulaRes? response = await _labService.GuardarControlCalidad(
+                labId, sedeId, request.Datos, JwtTokens.UsuarioId(User));
+            return response == null ? NotFound("Fórmula no encontrada") : Ok(response);
+        }
+
+        private static bool DatosControlValidos(string? datos)
+        {
+            if (string.IsNullOrWhiteSpace(datos) || datos.Length > 200_000)
+            {
+                return false;
+            }
+            try
+            {
+                using JsonDocument documento = JsonDocument.Parse(datos);
+                return documento.RootElement.ValueKind == JsonValueKind.Object;
+            }
+            catch (JsonException)
+            {
+                return false;
+            }
+        }
 
         [HttpPut("elaborado/{IdLab}/{sedeId}")]
         [SwaggerResponse(200, "Registro exitosa", typeof(string))]

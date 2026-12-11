@@ -41,6 +41,7 @@ namespace Proy_back_QBD.Data
         public DbSet<Compra> Compras { get; set; }
         public DbSet<Asistencia> Asistencias { get; set; }
         public DbSet<CalculoPago> CalculosPago { get; set; }
+        public DbSet<ControlCalidadFormula> ControlesCalidadFormula { get; set; }
         public DbSet<UsuarioHorarioDia> UsuarioHorariosDia { get; set; }
         public DbSet<Sede> Sedes { get; set; }  // Para la tabla de secciones
         public DbSet<Persona> Personas { get; set; }  // Para la tabla de secciones

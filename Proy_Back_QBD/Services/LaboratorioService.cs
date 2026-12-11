@@ -24,6 +24,53 @@ namespace Proy_back_QBD.Services
         private readonly IUnitOfWork _repositoryUnitWork = repositoryUnitWork;
         private readonly IMapper _Mappers = Mappers;
 
+        public async Task<ControlCalidadFormulaRes?> ObtenerControlCalidad(int labId, int sedeId)
+        {
+            ControlCalidadFormula? control = await _context.ControlesCalidadFormula
+                .AsNoTracking()
+                .FirstOrDefaultAsync(c => c.LaboratorioId == labId && c.SedeId == sedeId);
+            return control == null ? null : await ArmarControlCalidadRes(control);
+        }
+
+        /// <summary>Crea o reemplaza la desviación estándar de la fórmula. Null si la fórmula no existe en la sede.</summary>
+        public async Task<ControlCalidadFormulaRes?> GuardarControlCalidad(int labId, int sedeId, string datos, int modificadorId)
+        {
+            if (!await _context.Laboratorios.AnyAsync(l => l.Id == labId && l.SedeId == sedeId))
+            {
+                return null;
+            }
+
+            ControlCalidadFormula? control = await _context.ControlesCalidadFormula
+                .FirstOrDefaultAsync(c => c.LaboratorioId == labId && c.SedeId == sedeId);
+            if (control == null)
+            {
+                control = new ControlCalidadFormula { LaboratorioId = labId, SedeId = sedeId };
+                _context.ControlesCalidadFormula.Add(control);
+            }
+
+            control.Datos = datos;
+            control.ModificadorId = modificadorId;
+            control.FechaModificacion = DateTime.Now;
+            await _context.SaveChangesAsync();
+
+            return await ArmarControlCalidadRes(control);
+        }
+
+        private async Task<ControlCalidadFormulaRes> ArmarControlCalidadRes(ControlCalidadFormula control)
+        {
+            string? modificadoPor = await _context.Usuarios
+                .Where(u => u.Id == control.ModificadorId)
+                .Select(u => u.Persona!.NombreCompleto)
+                .FirstOrDefaultAsync();
+
+            return new ControlCalidadFormulaRes
+            {
+                Datos = control.Datos,
+                ModificadoPor = modificadoPor,
+                FechaModificacion = control.FechaModificacion,
+            };
+        }
+
         public async Task<string> EditarElaborado(int labId, int sedeId, int idElaborado)
         {
             Laboratorio? lab = await _context.Laboratorios
