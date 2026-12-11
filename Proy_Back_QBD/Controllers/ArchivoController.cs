@@ -11,7 +11,7 @@ public class SubirArchivoReq
     /// <summary>Archivo a subir.</summary>
     public IFormFile? Archivo { get; set; }
 
-    /// <summary>Carpeta destino: "pedidos" o "facturas".</summary>
+    /// <summary>Carpeta destino: "pedidos", "facturas" o "laboratorio".</summary>
     public string? Carpeta { get; set; }
 }
 
@@ -26,7 +26,7 @@ public class ArchivoController : ControllerBase
     private const long MaxBytes = 15 * 1024 * 1024; // 15 MB
 
     private static readonly HashSet<string> CarpetasPermitidas =
-        new(StringComparer.OrdinalIgnoreCase) { "pedidos", "facturas" };
+        new(StringComparer.OrdinalIgnoreCase) { "pedidos", "facturas", "laboratorio" };
 
     private static readonly HashSet<string> ExtensionesPermitidas =
         new(StringComparer.OrdinalIgnoreCase) { ".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic", ".heif", ".bmp", ".tif", ".tiff", ".pdf" };
