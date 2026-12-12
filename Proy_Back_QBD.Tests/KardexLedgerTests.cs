@@ -178,6 +178,73 @@ public class KardexLedgerTests
         Assert.Equal(0m, r.Stock); // antes quedaba en -108.2734
     }
 
+    // Caso real (Etoxidiglicol): un registro recibido en cuatro notas de salida y contado en 0 (o en menos de
+    // lo que había). La rebaja debe repartirse entre las partes: ninguna queda negativa ni se da de baja de más.
+    [Theory]
+    [InlineData("2026-04-30", 0)]
+    [InlineData("2026-04-30", 300)]
+    [InlineData("2028-04-30", 0)]
+    [InlineData("2028-04-30", 300)]
+    public void Conteo_menor_reparte_la_rebaja_entre_las_partes_del_registro(string vence, int contado)
+    {
+        var entradas = new[] { (5, "2025-03-14", 200m), (16, "2025-04-10", 120m), (28, "2025-05-15", 500m), (116, "2025-12-22", 500m) };
+        var partes = entradas.Select(e => new LedgerParte
+        {
+            IdCompraInsumo = 1, IdNotaSalidaInsumo = e.Item1, FechaIngreso = DateTime.Parse(e.Item2),
+            FechaVencimiento = DateTime.Parse(vence), Entradas = e.Item3
+        }).ToList();
+        var conteo = Conteo(30, 1, "2026-11-01", contado: contado);
+
+        var r = KardexLedger.Calcular(partes, Array.Empty<LedgerSalida>(), new[] { conteo }, Hoy);
+
+        bool vencido = DateTime.Parse(vence) < Hoy;
+        Assert.Equal(vencido ? 0m : contado, r.Stock); // antes, vencido y contado en 0 daba -1120
+        Assert.Equal(vencido ? contado : 0m, r.TotalBaja);
+        Assert.Equal(contado - 1320m, r.TotalAjustes);
+        Assert.All(r.Partes, p => Assert.True(p.Saldo >= 0));
+    }
+
+    // Caso real (Glucomild, Tacna): el registro elegido en la fórmula ya se había contado en 0.
+    [Fact]
+    public void Salida_de_un_registro_sin_saldo_se_descuenta_de_otro_lote_vigente()
+    {
+        var elegido = Lote(1, "2026-02-13", "2026-10-30", 8000m);
+        var vencido = Lote(2, "2025-01-01", "2026-01-01", 500m);
+        var vigente = Lote(3, "2026-05-01", "2027-08-13", 12000m);
+        var futuro = Lote(4, "2026-11-05", "2028-01-01", 1000m);
+        var salida = Salida(3750m, "2026-10-01", idCompra: 1);
+
+        var r = KardexLedger.Calcular(new[] { elegido, vencido, vigente, futuro }, new[] { salida }, new[] { Conteo(31, 1, "2026-09-28", 0m) }, Hoy);
+
+        Assert.Equal(0m, elegido.Saldo);
+        Assert.Equal(8250m, vigente.Saldo);
+        Assert.Equal(1000m, futuro.Saldo);
+        Assert.Equal(9250m, r.Stock);
+        Assert.Equal((3, 3750m), (salida.Asignaciones.Single().Parte!.IdCompraInsumo, salida.Asignaciones.Single().Cantidad));
+    }
+
+    [Fact]
+    public void Salida_de_un_registro_sin_saldo_y_sin_otro_lote_queda_negativa_en_el_registro()
+    {
+        var elegido = Lote(1, "2026-02-13", "2027-12-04", 100m);
+        var otro = Lote(2, "2026-03-01", "2027-12-04", 30m);
+        KardexLedger.Calcular(new[] { elegido, otro }, new[] { Salida(150m, "2026-10-01", idCompra: 1) }, Hoy);
+
+        Assert.Equal(-20m, elegido.Saldo);
+        Assert.Equal(0m, otro.Saldo);
+    }
+
+    [Fact]
+    public void En_empaques_la_salida_sin_saldo_se_queda_en_el_registro_elegido()
+    {
+        var elegido = Lote(1, "2026-02-13", "2027-12-04", 100m);
+        var otro = Lote(2, "2026-03-01", "2027-12-04", 500m);
+        KardexLedger.Calcular(new[] { elegido, otro }, new[] { Salida(150m, "2026-10-01", idCompra: 1) }, Array.Empty<LedgerConteo>(), Hoy, excedenteAOtroLote: false);
+
+        Assert.Equal(-50m, elegido.Saldo);
+        Assert.Equal(500m, otro.Saldo);
+    }
+
     [Fact]
     public void Conteo_sobre_lote_vencido_pasa_a_baja()
     {

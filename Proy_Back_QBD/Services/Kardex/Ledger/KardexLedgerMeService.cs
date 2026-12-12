@@ -244,7 +244,7 @@ namespace proy_back_Qbd.Services.Kardex.Ledger
                 partesPor.TryGetValue(id, out var partes);
                 salidasPor.TryGetValue(id, out var salidas);
                 conteosPor.TryGetValue(id, out var conteos);
-                resultado[id] = KardexLedger.Calcular(partes ?? new(), salidas ?? new(), conteos ?? new(), momento);
+                resultado[id] = KardexLedger.Calcular(partes ?? new(), salidas ?? new(), conteos ?? new(), momento, excedenteAOtroLote: false);
             }
             return resultado;
         }

@@ -84,7 +84,8 @@ namespace proy_back_Qbd.Services.Kardex.Ledger
     /// <summary>
     /// Libro mayor de stock por lote, calculado solo a partir de movimientos y en orden de fecha.
     /// Es la única regla de stock para la lista principal, el kardex por lote, las salidas, las bajas y los ajustes:
-    ///  1. Las salidas con registro conocido se descuentan de ese registro.
+    ///  1. Las salidas con registro conocido se descuentan de ese registro; lo que no alcance, de otro lote
+    ///     vigente con saldo en esa fecha, y si no hay ninguno el registro queda en negativo.
     ///  2. Las demás se reparten FIFO (por fecha de ingreso), partiéndolas entre lotes si hace falta,
     ///     prefiriendo lotes ya ingresados y no vencidos en la fecha de la salida.
     ///  3. Lo que no cabe en ningún lote queda en el último lote (saldo negativo), nunca se pierde.
@@ -97,7 +98,11 @@ namespace proy_back_Qbd.Services.Kardex.Ledger
         public static LedgerResultado Calcular(IEnumerable<LedgerParte> partesIn, IEnumerable<LedgerSalida> salidasIn, DateTime ahora)
             => Calcular(partesIn, salidasIn, Array.Empty<LedgerConteo>(), ahora);
 
-        public static LedgerResultado Calcular(IEnumerable<LedgerParte> partesIn, IEnumerable<LedgerSalida> salidasIn, IEnumerable<LedgerConteo> conteosIn, DateTime ahora)
+        /// <param name="excedenteAOtroLote">
+        /// true = si el registro elegido en una salida no alcanza, lo que falta se descuenta de otro lote vigente.
+        /// false (empaques) = se queda en negativo en el registro elegido.
+        /// </param>
+        public static LedgerResultado Calcular(IEnumerable<LedgerParte> partesIn, IEnumerable<LedgerSalida> salidasIn, IEnumerable<LedgerConteo> conteosIn, DateTime ahora, bool excedenteAOtroLote = true)
         {
             var partes = partesIn
                 .OrderBy(p => p.FechaIngreso ?? DateTime.MinValue)
@@ -123,10 +128,18 @@ namespace proy_back_Qbd.Services.Kardex.Ledger
                 {
                     var s = e.Salida;
                     var t = s.Fecha;
+                    // Lotes ya ingresados y no vencidos en la fecha de la salida
+                    var preferidas = partes.Where(p =>
+                        p.IngresadaEn(t) &&
+                        (t == null || p.FechaVencimiento == null || p.FechaVencimiento.Value.Date >= t.Value.Date)).ToList();
                     if (s.IdCompraInsumo.HasValue && porRegistro.TryGetValue(s.IdCompraInsumo.Value, out var partesReg))
                     {
-                        // Salida con registro explícito
-                        Repartir(s, partesReg, t, partesReg, s.Cantidad);
+                        // Salida con registro explícito: primero ese registro. Si no le alcanza (p. ej. ya se contó
+                        // en 0), lo que falta salió físicamente de otro lote: se descuenta de los vigentes con saldo.
+                        // Solo si ninguno tiene, el registro elegido queda en negativo.
+                        var falta = Repartir(s, partesReg, t, s.Cantidad);
+                        if (falta > 0 && excedenteAOtroLote) falta = Repartir(s, preferidas.Where(p => p.IdCompraInsumo != s.IdCompraInsumo.Value).ToList(), t, falta);
+                        if (falta > 0) Asignar(s, partesReg.LastOrDefault(p => p.IngresadaEn(t)) ?? partesReg[^1], falta);
                         continue;
                     }
                     if (partes.Count == 0)
@@ -135,12 +148,9 @@ namespace proy_back_Qbd.Services.Kardex.Ledger
                         sinLote += s.Cantidad;
                         continue;
                     }
-                    // FIFO: primero lotes ya ingresados y no vencidos en la fecha de la salida
-                    var preferidas = partes.Where(p =>
-                        p.IngresadaEn(t) &&
-                        (t == null || p.FechaVencimiento == null || p.FechaVencimiento.Value.Date >= t.Value.Date)).ToList();
-                    var resto = Repartir(s, preferidas, t, null, s.Cantidad);
-                    if (resto > 0) resto = Repartir(s, partes, null, null, resto);
+                    // FIFO
+                    var resto = Repartir(s, preferidas, t, s.Cantidad);
+                    if (resto > 0) resto = Repartir(s, partes, null, resto);
                     if (resto > 0) Asignar(s, partes[^1], resto);
                 }
                 else if (e.Conteo != null)
@@ -168,6 +178,21 @@ namespace proy_back_Qbd.Services.Kardex.Ledger
                     }
                     var restante = c.StockContado - partesReg.Sum(p => p.DisponibleEn(c.Fecha));
                     destino.Ajustes += restante;
+
+                    // Si se contó menos de lo que había, la rebaja puede ser mayor que lo que tiene el destino:
+                    // lo que falta se descuenta de las otras partes del registro. Antes el destino quedaba en
+                    // negativo y las otras en positivo; al vencer el lote, las positivas pasaban a BAJA y el
+                    // negativo se quedaba restando stock para siempre (caso real: Etoxidiglicol, -1120).
+                    foreach (var otra in partesReg)
+                    {
+                        var falta = -destino.DisponibleEn(c.Fecha);
+                        if (falta <= 0) break;
+                        if (ReferenceEquals(otra, destino)) continue;
+                        var quitar = Math.Min(falta, otra.DisponibleEn(c.Fecha));
+                        if (quitar <= 0) continue;
+                        otra.Ajustes -= quitar;
+                        destino.Ajustes += quitar;
+                    }
 
                     var diferencia = c.StockContado - sistema;
                     c.StockSistema = sistema;
@@ -199,10 +224,9 @@ namespace proy_back_Qbd.Services.Kardex.Ledger
 
         /// <summary>
         /// Descuenta 'cantidad' de las partes candidatas según lo disponible en el momento t (null = sin mirar fecha).
-        /// Si sobra y hay 'destinoSobrante', el sobrante va a su última parte ya ingresada (queda negativa).
         /// Devuelve lo que no se pudo asignar.
         /// </summary>
-        private static decimal Repartir(LedgerSalida s, List<LedgerParte> candidatas, DateTime? t, List<LedgerParte>? destinoSobrante, decimal cantidad)
+        private static decimal Repartir(LedgerSalida s, List<LedgerParte> candidatas, DateTime? t, decimal cantidad)
         {
             foreach (var p in candidatas)
             {
@@ -212,12 +236,6 @@ namespace proy_back_Qbd.Services.Kardex.Ledger
                 var tomar = Math.Min(disp, cantidad);
                 Asignar(s, p, tomar);
                 cantidad -= tomar;
-            }
-            if (cantidad > 0 && destinoSobrante != null && destinoSobrante.Count > 0)
-            {
-                var ultima = destinoSobrante.LastOrDefault(p => p.IngresadaEn(t)) ?? destinoSobrante[^1];
-                Asignar(s, ultima, cantidad);
-                cantidad = 0;
             }
             return cantidad;
         }
