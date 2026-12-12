@@ -10,6 +10,9 @@ namespace Proy_back_QBD.Services
 {
     public class ProductoService : IProductoService
     {
+        /// <summary>Id de la familia PRODUCTO TERMINADO (PT) en la tabla familias.</summary>
+        private const int FamiliaProductoTerminado = 3;
+
         private readonly ApiContext _context;
         private readonly IMapper _mapper;
         public ProductoService(ApiContext context, IMapper mapper)
@@ -42,6 +45,7 @@ namespace Proy_back_QBD.Services
         public async Task<Producto?> Crear(ProductoReq request)
         {
             Producto producto = _mapper.Map<Producto>(request);
+            producto.IdFamilia = FamiliaProductoTerminado;
             producto.CreadorId = request.CreadorId;
             producto.ModificadorId = request.CreadorId;
 
