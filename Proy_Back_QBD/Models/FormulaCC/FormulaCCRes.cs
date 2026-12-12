@@ -42,6 +42,12 @@ namespace Proy_back_QBD.Models
         public string Variable { get; set; }
         public string Practica { get; set; }
         public bool? CSP { get; set; }
+        public decimal CantidadU { get; set; }
+        /// <summary>Cantidad por lote guardada: lo que la línea ya descontó del stock (si tiene RegistrosLote).</summary>
+        public decimal CantidadL { get; set; }
+        /// <summary>Reparto guardado por registro de lote, ej: "MPNX:100;MPPH:185".</summary>
+        public string? RegistrosLote { get; set; }
+        public int CreadorId { get; set; }
 
     }
 

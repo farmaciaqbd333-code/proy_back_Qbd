@@ -265,7 +265,11 @@ namespace Proy_back_QBD.Services
                     Porcentaje = s.Porcentaje.ToString(),
                     Variable = s.Variable,
                     Practica = s.Practica.ToString(),
-                    CSP = s.CSP
+                    CSP = s.CSP,
+                    CantidadU = s.CantidadU,
+                    CantidadL = s.CantidadL,
+                    RegistrosLote = s.RegistrosLote,
+                    CreadorId = s.CreadorId
                 }).ToListAsync();
 
             response.insumos = response2 ?? new List<FormulaCCLabSubRes>();
