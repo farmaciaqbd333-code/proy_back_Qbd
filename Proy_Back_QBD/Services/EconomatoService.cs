@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Proy_back_QBD.Data;
 using Proy_back_QBD.Dto.Request;
 using Proy_back_QBD.Dto.Response;
+using proy_back_Qbd.Exceptions;
 using proy_back_Qbd.Models;
 
 namespace Proy_back_QBD.Services
@@ -51,13 +52,33 @@ namespace Proy_back_QBD.Services
             var economato = new Economato
             {
                 Descripcion = request.Descripcion,
-                UnidadMedida = request.UnidadMedida
+                UnidadMedida = request.UnidadMedida,
+                IdFamilia = await FamiliaEconomato()
             };
 
             await _context.Economatos.AddAsync(economato);
             await _context.SaveChangesAsync();
 
             return economato;
+        }
+
+        /// <summary>
+        /// Familia de los economatos (id_familia es obligatorio y el formulario no la pide):
+        /// la familia ECO / "Economato"; si no está con ese nombre, la que ya usan los demás economatos.
+        /// </summary>
+        private async Task<int> FamiliaEconomato()
+        {
+            var id = await _context.Familias
+                .Where(f => f.Abreviatura.ToUpper().StartsWith("ECO") || f.Nombre.ToUpper().StartsWith("ECONOMATO"))
+                .OrderBy(f => f.Id)
+                .Select(f => (int?)f.Id)
+                .FirstOrDefaultAsync()
+                ?? await _context.Economatos
+                    .Where(e => e.IdFamilia > 0)
+                    .OrderByDescending(e => e.Id)
+                    .Select(e => (int?)e.IdFamilia)
+                    .FirstOrDefaultAsync();
+            return id ?? throw new BadRequestException("No existe la familia Economato (ECO). Créala en Familias y vuelve a intentar.");
         }
 
         public async Task<Economato?> Actualizar(int id, EconomatoReq request)

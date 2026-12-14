@@ -74,13 +74,17 @@ namespace Proy_back_QBD.Middleware
             }
 
             string donde = pg.TableName != null ? $" (tabla {pg.TableName}{(pg.ColumnName != null ? ", campo " + pg.ColumnName : "")})" : "";
+            // Npgsql oculta el detalle ("Detail redacted...") salvo que se configure: en ese caso se muestra la restricción
+            string detalle = string.IsNullOrWhiteSpace(pg.Detail) || pg.Detail.StartsWith("Detail redacted")
+                ? pg.ConstraintName ?? pg.MessageText
+                : pg.Detail;
             return pg.SqlState switch
             {
                 "23505" when pg.ConstraintName?.EndsWith("_pkey") == true =>
                     (StatusCodes.Status409Conflict, $"No se pudo guardar: el número interno (id) que asignó la base ya está usado{donde}. Hay que resincronizar la secuencia de ids de esa tabla."),
-                "23505" => (StatusCodes.Status409Conflict, $"Ya existe un registro con esos mismos datos{donde}: {pg.Detail ?? pg.MessageText}"),
+                "23505" => (StatusCodes.Status409Conflict, $"Ya existe un registro con esos mismos datos{donde}: {detalle}"),
                 "23502" => (StatusCodes.Status400BadRequest, $"Falta un dato obligatorio{donde}."),
-                "23503" => (StatusCodes.Status400BadRequest, $"Un dato seleccionado no existe o ya no es válido{donde}: {pg.Detail ?? pg.MessageText}"),
+                "23503" => (StatusCodes.Status400BadRequest, $"Un dato seleccionado no existe o ya no es válido{donde}: {detalle}"),
                 "22001" => (StatusCodes.Status400BadRequest, $"Un texto es más largo de lo permitido{donde}: {pg.MessageText}"),
                 "23514" => (StatusCodes.Status400BadRequest, $"Un valor no cumple las reglas de la base{donde}: {pg.ConstraintName}"),
                 _ => null,
