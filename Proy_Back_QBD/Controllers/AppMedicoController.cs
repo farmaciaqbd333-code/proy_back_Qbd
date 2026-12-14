@@ -34,6 +34,20 @@ namespace Proy_back_QBD.Controllers
         [HttpGet("perfil")]
         public async Task<IActionResult> Perfil() => Ok(await _service.Perfil(Sesion));
 
+        /// <summary>El médico edita su teléfono, correo, consultorio y presentación. Devuelve el perfil actualizado.</summary>
+        [HttpPut("perfil")]
+        public async Task<IActionResult> EditarPerfil([FromBody] MedicoPerfilEditarReq request) =>
+            Ok(await _service.EditarPerfil(Sesion, request));
+
+        /// <summary>Pone o cambia la foto del médico (base64 de un JPG, PNG o WEBP de hasta 3 MB).</summary>
+        [HttpPut("perfil/foto")]
+        [RequestSizeLimit(5 * 1024 * 1024)]
+        public async Task<IActionResult> SubirFoto([FromBody] MedicoFotoReq request, CancellationToken ct) =>
+            Ok(await _service.SubirFoto(Sesion, AppMedicoReglas.LeerBase64(request.Foto), ct));
+
+        [HttpDelete("perfil/foto")]
+        public async Task<IActionResult> QuitarFoto() => Ok(await _service.QuitarFoto(Sesion));
+
         /// <summary>Cambia la contraseña. Devuelve un token nuevo (las otras sesiones se cierran).</summary>
         [HttpPost("cambiar-contrasena")]
         public async Task<IActionResult> CambiarContrasena([FromBody] MedicoCambiarContrasenaReq request) =>

@@ -4,6 +4,7 @@ using proy_back_Qbd.Exceptions;
 using proy_back_Qbd.Services;
 using Proy_back_QBD.Data;
 using Proy_back_QBD.Dto.AppMedico;
+using Proy_back_QBD.Integraciones;
 using Proy_back_QBD.Models;
 using Proy_back_QBD.Models.AppMedico;
 using Proy_back_QBD.Security;
@@ -18,6 +19,9 @@ namespace Proy_back_QBD.Services.AppMedico
         // Médico (app móvil)
         Task<MedicoLoginRes> Login(MedicoLoginReq request);
         Task<MedicoPerfilRes> Perfil(SesionMedico sesion);
+        Task<MedicoPerfilRes> EditarPerfil(SesionMedico sesion, MedicoPerfilEditarReq request);
+        Task<MedicoPerfilRes> SubirFoto(SesionMedico sesion, byte[]? foto, CancellationToken ct = default);
+        Task<MedicoPerfilRes> QuitarFoto(SesionMedico sesion);
         Task<MedicoLoginRes> CambiarContrasena(SesionMedico sesion, MedicoCambiarContrasenaReq request);
         Task<CatalogoRes> Catalogo(SesionMedico sesion, string? search, string? especialidad, string? categoria, bool soloFavoritos, int pagina, int tamano, bool soloAsignados = false, int? sedeId = null);
         Task<List<string>> EspecialidadesCatalogo(SesionMedico sesion);
@@ -48,10 +52,15 @@ namespace Proy_back_QBD.Services.AppMedico
     {
         private readonly ApiContext _context;
         private readonly string _secreto;
+        private readonly IAlmacenamientoArchivos? _almacenamiento;
+        private readonly ILogger<AppMedicoService>? _logger;
 
-        public AppMedicoService(ApiContext context, IOptions<JwtOptions> jwt)
+        public AppMedicoService(ApiContext context, IOptions<JwtOptions> jwt,
+            IAlmacenamientoArchivos? almacenamiento = null, ILogger<AppMedicoService>? logger = null)
         {
             _context = context;
+            _almacenamiento = almacenamiento;
+            _logger = logger;
             _secreto = jwt.Value.Secret;
         }
 
@@ -98,6 +107,7 @@ namespace Proy_back_QBD.Services.AppMedico
         private async Task<MedicoPerfilRes> ArmarPerfil(MedicoAcceso acceso, List<FilaMedicoCmp> filas)
         {
             var principal = filas[0];
+            var telefonos = await PersonasDe(filas).Select(p => p.Telefono).ToListAsync();
             return new MedicoPerfilRes
             {
                 Cmp = acceso.Cmp,
@@ -107,8 +117,16 @@ namespace Proy_back_QBD.Services.AppMedico
                 EspecialidadesSugeridas = AppMedicoReglas.EspecialidadesSugeridas(principal.Especialidad, await CodigosEspecialidadLista(acceso.Cmp)),
                 SedeId = principal.SedeId > 0 ? principal.SedeId : null,
                 DebeCambiarContrasena = acceso.DebeCambiar,
+                FotoUrl = acceso.FotoUrl,
+                Telefono = telefonos.Select(AppMedicoReglas.Limpiar).FirstOrDefault(t => t != null),
+                Correo = acceso.Correo,
+                Consultorio = acceso.Consultorio,
+                Presentacion = acceso.Presentacion,
             };
         }
+
+        private IQueryable<Persona> PersonasDe(List<FilaMedicoCmp> filas) =>
+            AppMedicoConsultas.PersonasDeMedicos(_context, filas.Select(f => f.Id).ToList());
 
         private async Task<MedicoLoginRes> RespuestaLogin(MedicoAcceso acceso, List<FilaMedicoCmp> filas)
         {
@@ -164,6 +182,112 @@ namespace Proy_back_QBD.Services.AppMedico
         {
             var (acceso, filas) = await SesionConFilas(sesion);
             return await ArmarPerfil(acceso, filas);
+        }
+
+        /// <summary>El médico edita sus datos de contacto. Nombre, CMP y especialidad los administra QBD.</summary>
+        public async Task<MedicoPerfilRes> EditarPerfil(SesionMedico sesion, MedicoPerfilEditarReq request)
+        {
+            var (acceso, filas) = await SesionConFilas(sesion);
+            var telefono = AppMedicoReglas.Limpiar(request?.Telefono);
+            var correo = AppMedicoReglas.Limpiar(request?.Correo)?.ToLowerInvariant();
+            var consultorio = AppMedicoReglas.Limpiar(request?.Consultorio);
+            var presentacion = AppMedicoReglas.Limpiar(request?.Presentacion);
+
+            var personas = await PersonasDe(filas).ToListAsync();
+            var telefonoActual = personas.Select(p => AppMedicoReglas.Limpiar(p.Telefono)).FirstOrDefault(t => t != null);
+            // Si no lo tocó se acepta como esté en el directorio (hay teléfonos antiguos con otro formato)
+            var cambiaTelefono = telefono != telefonoActual;
+            if (cambiaTelefono && telefono == null)
+                throw new BadRequestException("El teléfono no puede quedar vacío: QBD lo usa para coordinar tus pedidos.");
+            if (cambiaTelefono && !AppMedicoReglas.TelefonoValido(telefono!))
+                throw new BadRequestException("El teléfono no es válido. Ejemplo: 987654321.");
+            if (correo != null && !AppMedicoReglas.CorreoValido(correo))
+                throw new BadRequestException("El correo no es válido.");
+            if (consultorio?.Length > AppMedicoReglas.MaxConsultorio)
+                throw new BadRequestException($"El consultorio no puede pasar de {AppMedicoReglas.MaxConsultorio} caracteres.");
+            if (presentacion?.Length > AppMedicoReglas.MaxPresentacion)
+                throw new BadRequestException($"La presentación no puede pasar de {AppMedicoReglas.MaxPresentacion} caracteres.");
+
+            // El mismo médico puede tener una persona distinta en cada sede: todas quedan con el mismo teléfono
+            if (cambiaTelefono) foreach (var persona in personas) persona.Telefono = telefono;
+            acceso.Correo = correo;
+            acceso.Consultorio = consultorio;
+            acceso.Presentacion = presentacion;
+            acceso.FechaModificacion = Ahora();
+            acceso.ModificadorId = null;
+            await _context.SaveChangesAsync();
+            return await ArmarPerfil(acceso, filas);
+        }
+
+        /// <summary>Pone o cambia la foto. Se guarda en S3, igual que las imágenes de los pedidos.</summary>
+        public async Task<MedicoPerfilRes> SubirFoto(SesionMedico sesion, byte[]? foto, CancellationToken ct = default)
+        {
+            var (acceso, filas) = await SesionConFilas(sesion);
+            if (foto == null || foto.Length == 0) throw new BadRequestException("No llegó ninguna foto.");
+            if (foto.Length > AppMedicoReglas.MaxBytesFoto)
+                throw new BadRequestException($"La foto supera el máximo de {AppMedicoReglas.MaxBytesFoto / 1024 / 1024} MB.");
+            var tipo = AppMedicoReglas.TipoDeFoto(foto)
+                ?? throw new BadRequestException("El archivo no es una foto válida. Usa JPG, PNG o WEBP.");
+
+            const string fallo = "No se pudo guardar la foto. Intenta de nuevo más tarde.";
+            if (_almacenamiento?.EstaConfigurado != true)
+            {
+                _logger?.LogError("Foto de médico: el almacenamiento S3 no está configurado.");
+                throw new ServerException(fallo, new InvalidOperationException("Almacenamiento no configurado."));
+            }
+
+            // Nombre al azar: la URL es pública y no debe revelar ni permitir adivinar el CMP
+            ArchivoSubido subida;
+            try
+            {
+                using var contenido = new MemoryStream(foto, writable: false);
+                subida = await _almacenamiento.SubirAsync(contenido, $"medicos/{Guid.NewGuid():N}{tipo.Extension}", tipo.ContentType, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                throw new ServerException(fallo, ex);
+            }
+
+            var anterior = acceso.FotoKey;
+            acceso.FotoUrl = subida.Url;
+            acceso.FotoKey = subida.Key;
+            acceso.FechaModificacion = Ahora();
+            acceso.ModificadorId = null;
+            try
+            {
+                await _context.SaveChangesAsync(CancellationToken.None);
+            }
+            catch
+            {
+                await BorrarFoto(subida.Key); // no quedó enlazada a nadie
+                throw;
+            }
+            await BorrarFoto(anterior);
+            return await ArmarPerfil(acceso, filas);
+        }
+
+        public async Task<MedicoPerfilRes> QuitarFoto(SesionMedico sesion)
+        {
+            var (acceso, filas) = await SesionConFilas(sesion);
+            var anterior = acceso.FotoKey;
+            if (acceso.FotoUrl != null || anterior != null)
+            {
+                acceso.FotoUrl = null;
+                acceso.FotoKey = null;
+                acceso.FechaModificacion = Ahora();
+                acceso.ModificadorId = null;
+                await _context.SaveChangesAsync();
+                await BorrarFoto(anterior);
+            }
+            return await ArmarPerfil(acceso, filas);
+        }
+
+        /// <summary>Borra el archivo de S3. Si falla solo se registra: el perfil ya no lo muestra.</summary>
+        private async Task BorrarFoto(string? key)
+        {
+            if (string.IsNullOrEmpty(key) || _almacenamiento?.EstaConfigurado != true) return;
+            try { await _almacenamiento.EliminarAsync(key); }
+            catch (Exception ex) { _logger?.LogWarning(ex, "No se pudo borrar la foto de médico {Key}", key); }
         }
 
         public async Task<MedicoLoginRes> CambiarContrasena(SesionMedico sesion, MedicoCambiarContrasenaReq request)

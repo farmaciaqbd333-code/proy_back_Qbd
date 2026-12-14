@@ -25,6 +25,9 @@ namespace Proy_back_QBD.Integraciones
         bool EstaConfigurado { get; }
 
         Task<ArchivoSubido> SubirAsync(Stream contenido, string key, string contentType, CancellationToken ct = default);
+
+        /// <summary>Borra un archivo por su clave. No falla si ya no existe.</summary>
+        Task EliminarAsync(string key, CancellationToken ct = default);
     }
 
     /// <summary>Implementación con Amazon S3. Las credenciales viven solo en el servidor.</summary>
@@ -63,6 +66,16 @@ namespace Proy_back_QBD.Integraciones
 
             var region = string.IsNullOrWhiteSpace(_options.Region) ? "us-east-1" : _options.Region;
             return new ArchivoSubido($"https://{_options.Bucket}.s3.{region}.amazonaws.com/{key}", key);
+        }
+
+        public async Task EliminarAsync(string key, CancellationToken ct = default)
+        {
+            if (!EstaConfigurado)
+            {
+                throw new InvalidOperationException("Almacenamiento S3 no configurado.");
+            }
+
+            await _cliente.Value.DeleteObjectAsync(_options.Bucket, key, ct);
         }
 
         public void Dispose()

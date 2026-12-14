@@ -54,6 +54,26 @@ namespace Proy_back_QBD.Models.AppMedico
         /// <summary>Usuario del sistema que asignó o cambió el acceso (null si lo cambió el propio médico).</summary>
         [Column("modificador_id")]
         public int? ModificadorId { get; set; }
+
+        // ----- Perfil que completa el propio médico desde la app -----
+
+        /// <summary>URL pública de la foto (S3, igual que las imágenes de los pedidos).</summary>
+        [Column("foto_url")]
+        public string? FotoUrl { get; set; }
+
+        /// <summary>Clave de la foto en S3, para borrarla al cambiarla o quitarla.</summary>
+        [Column("foto_key")]
+        public string? FotoKey { get; set; }
+
+        [Column("correo")]
+        public string? Correo { get; set; }
+
+        /// <summary>Clínica o consultorio donde atiende.</summary>
+        [Column("consultorio")]
+        public string? Consultorio { get; set; }
+
+        [Column("presentacion")]
+        public string? Presentacion { get; set; }
     }
 
     /// <summary>

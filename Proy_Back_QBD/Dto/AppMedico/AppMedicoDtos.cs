@@ -33,6 +33,33 @@ namespace Proy_back_QBD.Dto.AppMedico
         /// <summary>Sede por defecto para los pedidos (la primera en la que está registrado).</summary>
         public int? SedeId { get; set; }
         public bool DebeCambiarContrasena { get; set; }
+
+        /// <summary>true: este servidor permite editar el perfil y la foto (la app oculta la edición si no viene).</summary>
+        public bool PerfilEditable { get; set; } = true;
+        public string? FotoUrl { get; set; }
+        /// <summary>Teléfono del directorio (<c>personas.telefono</c>).</summary>
+        public string? Telefono { get; set; }
+        public string? Correo { get; set; }
+        public string? Consultorio { get; set; }
+        public string? Presentacion { get; set; }
+    }
+
+    /// <summary>
+    /// Datos que el médico puede editar. Nombre, CMP y especialidad son del directorio de QBD y no se aceptan aquí.
+    /// Se envían siempre los cuatro: vacío o null borra el dato.
+    /// </summary>
+    public class MedicoPerfilEditarReq
+    {
+        public string? Telefono { get; set; }
+        public string? Correo { get; set; }
+        public string? Consultorio { get; set; }
+        public string? Presentacion { get; set; }
+    }
+
+    /// <summary>Foto en base64. Va en JSON y no como multipart: el fetch de Expo no envía archivos por ruta en el teléfono.</summary>
+    public class MedicoFotoReq
+    {
+        public string? Foto { get; set; }
     }
 
     public class MedicoLoginRes

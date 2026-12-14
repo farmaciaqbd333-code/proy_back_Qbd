@@ -26,6 +26,14 @@ CREATE TABLE IF NOT EXISTS medico_acceso (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ux_medico_acceso_cmp ON medico_acceso(cmp);
 
+-- Perfil que el propio médico completa desde la app (uno por CMP).
+-- El teléfono NO va aquí: es el de personas.telefono.
+ALTER TABLE medico_acceso ADD COLUMN IF NOT EXISTS foto_url TEXT NULL;
+ALTER TABLE medico_acceso ADD COLUMN IF NOT EXISTS foto_key TEXT NULL;
+ALTER TABLE medico_acceso ADD COLUMN IF NOT EXISTS correo VARCHAR(120) NULL;
+ALTER TABLE medico_acceso ADD COLUMN IF NOT EXISTS consultorio VARCHAR(160) NULL;
+ALTER TABLE medico_acceso ADD COLUMN IF NOT EXISTS presentacion VARCHAR(280) NULL;
+
 -- Favoritos del médico (relación médico ↔ producto de lista_precios_av). No restringe el catálogo.
 CREATE TABLE IF NOT EXISTS medico_producto_favorito (
     id SERIAL PRIMARY KEY,

@@ -5,6 +5,7 @@ using Microsoft.IdentityModel.Tokens;
 using proy_back_Qbd.Exceptions;
 using Proy_back_QBD.Data;
 using Proy_back_QBD.Dto.AppMedico;
+using Proy_back_QBD.Integraciones;
 using Proy_back_QBD.Models;
 using Proy_back_QBD.Models.AppMedico;
 using Proy_back_QBD.Security;
@@ -522,6 +523,7 @@ public class AppMedicoTests
         var cmp = AppMedicoConsultas.FilasDelCmp(ctx, "91379").ToQueryString();
         Assert.Contains("medicos", cmp);
         Assert.Contains("nombreCompleto", cmp);
+        Assert.Contains("personas", AppMedicoConsultas.PersonasDeMedicos(ctx, new[] { 10, 11 }).ToQueryString());
 
         // Ejecutadas contra un PostgreSQL simulado (0 filas)
         var s = Servicio(ctx);
@@ -548,6 +550,166 @@ public class AppMedicoTests
         foreach (var antigua in new[] { "medicos(", "sedes(", "pedidos(", "usuarios(", "lista_precios_av(" })
             Assert.DoesNotContain(sentencias, s => s.Contains($"REFERENCES {antigua}"));
         Assert.All(sentencias, s => Assert.DoesNotContain("--", s));
+    }
+
+    // ===================== Perfil y foto del médico =====================
+
+    private sealed class AlmacenFalso : IAlmacenamientoArchivos
+    {
+        public bool EstaConfigurado { get; set; } = true;
+        public bool FallaAlBorrar { get; set; }
+        public Dictionary<string, string> Archivos { get; } = new(); // clave → tipo
+
+        public Task<ArchivoSubido> SubirAsync(Stream contenido, string key, string contentType, CancellationToken ct = default)
+        {
+            Archivos[key] = contentType;
+            return Task.FromResult(new ArchivoSubido($"https://fotos.test/{key}", key));
+        }
+
+        public Task EliminarAsync(string key, CancellationToken ct = default)
+        {
+            if (FallaAlBorrar) throw new InvalidOperationException("sin permiso");
+            Archivos.Remove(key);
+            return Task.CompletedTask;
+        }
+    }
+
+    private static readonly byte[] Jpg = { 0xFF, 0xD8, 0xFF, 0xE0, 0, 16, 74, 70, 73, 70, 0, 1, 1 };
+    private static readonly byte[] Png = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13 };
+
+    [Fact]
+    public async Task EditarPerfil_GuardaPorCmp_YElTelefonoEnElDirectorioDeTodasSusSedes()
+    {
+        using var ctx = await Datos();
+        // En Puno la misma doctora está registrada con otra persona
+        ctx.Personas.Add(new Persona { Id = 3, NombreCompleto = "ANA PEREZ", Telefono = "051-1" });
+        (await ctx.Medicos.FindAsync(11))!.PersonaId = 3;
+        await ctx.SaveChangesAsync();
+        var s = Servicio(ctx);
+        var sesion = SesionDe(await EntrarComoPerez(s));
+
+        var antes = await s.Perfil(sesion);
+        Assert.True(antes.PerfilEditable);
+        Assert.Equal("051-1", antes.Telefono);
+
+        var p = await s.EditarPerfil(sesion, new MedicoPerfilEditarReq
+        {
+            Telefono = " 987 654 321 ", Correo = " Ana.Perez@Clinica.PE ", Consultorio = " Clínica Central ", Presentacion = "   ",
+        });
+
+        Assert.Equal("987 654 321", p.Telefono);
+        Assert.Equal("ana.perez@clinica.pe", p.Correo);
+        Assert.Equal("Clínica Central", p.Consultorio);
+        Assert.Null(p.Presentacion);
+        // Los datos oficiales no cambian
+        Assert.Equal("ANA PEREZ", p.Nombre);
+        Assert.Equal("DERMATOLOGIA", p.Especialidad);
+        Assert.Equal("987 654 321", (await ctx.Personas.FindAsync(1))!.Telefono);
+        Assert.Equal("987 654 321", (await ctx.Personas.FindAsync(3))!.Telefono);
+        Assert.Null((await ctx.Personas.FindAsync(2))!.Telefono); // el otro médico no se toca
+    }
+
+    [Theory]
+    [InlineData("12345", null, "teléfono")]
+    [InlineData("llámame", null, "teléfono")]
+    [InlineData(null, null, "teléfono")] // ya tenía uno: no se borra
+    [InlineData("999888777", "ana@clinica", "correo")]
+    [InlineData("999888777", "ana clinica@x.pe", "correo")]
+    public async Task EditarPerfil_DatosInvalidos_NoGuardaNada(string? telefono, string? correo, string mensaje)
+    {
+        using var ctx = await Datos();
+        (await ctx.Personas.FindAsync(1))!.Telefono = "999888777";
+        await ctx.SaveChangesAsync();
+        var s = Servicio(ctx);
+        var sesion = SesionDe(await EntrarComoPerez(s));
+
+        var ex = await Assert.ThrowsAsync<BadRequestException>(() =>
+            s.EditarPerfil(sesion, new MedicoPerfilEditarReq { Telefono = telefono, Correo = correo, Consultorio = "X" }));
+
+        Assert.Contains(mensaje, ex.Message);
+        var p = await s.Perfil(sesion);
+        Assert.Equal("999888777", p.Telefono);
+        Assert.Null(p.Consultorio);
+    }
+
+    [Fact]
+    public async Task EditarPerfil_TelefonoAntiguoSinCambios_YTextosLargos()
+    {
+        using var ctx = await Datos();
+        (await ctx.Personas.FindAsync(1))!.Telefono = "987654321 / 054-221 anexo";
+        await ctx.SaveChangesAsync();
+        var s = Servicio(ctx);
+        var sesion = SesionDe(await EntrarComoPerez(s));
+        MedicoPerfilEditarReq Req(int largo) => new() { Telefono = "987654321 / 054-221 anexo", Presentacion = new string('a', largo) };
+
+        Assert.Equal(280, (await s.EditarPerfil(sesion, Req(280))).Presentacion!.Length);
+        await Assert.ThrowsAsync<BadRequestException>(() => s.EditarPerfil(sesion, Req(281)));
+    }
+
+    [Fact]
+    public async Task Foto_SubirCambiarYQuitar_BorraLaAnterior_YSoloAfectaAlMedicoDelToken()
+    {
+        using var ctx = await Datos();
+        var almacen = new AlmacenFalso();
+        var s = new AppMedicoService(ctx, Options.Create(new JwtOptions { Secret = Secreto }), almacen);
+        var sesion = SesionDe(await EntrarComoPerez(s));
+        await s.AsignarAcceso(20, "correcta1", 1);
+        var otro = SesionDe(await s.Login(new MedicoLoginReq { Cmp = "24669", Contrasena = "correcta1" }));
+
+        var p1 = await s.SubirFoto(sesion, Jpg);
+        var (clave1, tipo1) = Assert.Single(almacen.Archivos);
+        Assert.Equal($"https://fotos.test/{clave1}", p1.FotoUrl);
+        Assert.Equal("image/jpeg", tipo1);
+        Assert.Matches("^medicos/[0-9a-f]{32}\\.jpg$", clave1); // al azar, sin el CMP
+        Assert.Null((await s.Perfil(otro)).FotoUrl);
+
+        var p2 = await s.SubirFoto(sesion, Png);
+        Assert.NotEqual(p1.FotoUrl, p2.FotoUrl);
+        Assert.EndsWith(".png", Assert.Single(almacen.Archivos).Key);
+
+        // Aunque S3 no deje borrar, el perfil queda sin foto
+        almacen.FallaAlBorrar = true;
+        Assert.Null((await s.QuitarFoto(sesion)).FotoUrl);
+        Assert.Null((await s.QuitarFoto(sesion)).FotoUrl);
+    }
+
+    [Fact]
+    public async Task Foto_SeValidaPorContenidoYTamano()
+    {
+        using var ctx = await Datos();
+        var almacen = new AlmacenFalso();
+        var s = new AppMedicoService(ctx, Options.Create(new JwtOptions { Secret = Secreto }), almacen);
+        var sesion = SesionDe(await EntrarComoPerez(s));
+
+        var grande = new byte[AppMedicoReglas.MaxBytesFoto + 1];
+        Jpg.CopyTo(grande, 0);
+        await Assert.ThrowsAsync<BadRequestException>(() => s.SubirFoto(sesion, grande));
+        await Assert.ThrowsAsync<BadRequestException>(() => s.SubirFoto(sesion, Array.Empty<byte>()));
+        await Assert.ThrowsAsync<BadRequestException>(() => s.SubirFoto(sesion, "<svg onload=alert(1)></svg>"u8.ToArray()));
+        await Assert.ThrowsAsync<NoAutorizadoException>(() => s.SubirFoto(new SesionMedico(sesion.AccesoId, 99), Jpg));
+        Assert.Empty(almacen.Archivos);
+
+        almacen.EstaConfigurado = false;
+        await Assert.ThrowsAsync<ServerException>(() => s.SubirFoto(sesion, Jpg));
+        Assert.Null((await s.Perfil(sesion)).FotoUrl);
+    }
+
+    [Fact]
+    public void LeerBase64_ConYSinPrefijo_YTextoInvalido()
+    {
+        var b64 = Convert.ToBase64String(Jpg);
+        Assert.Equal(Jpg, AppMedicoReglas.LeerBase64(b64));
+        Assert.Equal(Jpg, AppMedicoReglas.LeerBase64($"data:image/jpeg;base64,{b64}"));
+        Assert.Null(AppMedicoReglas.LeerBase64("no es base64"));
+        Assert.Null(AppMedicoReglas.LeerBase64(null));
+    }
+
+    [Fact]
+    public void SqlDeArranque_AgregaLasColumnasDelPerfil_Idempotente()
+    {
+        var sentencias = DatabaseStartupMigrator.SentenciasSql(DatabaseStartupMigrator.LeerSqlEmbebido("app_medico.sql"));
+        foreach (var columna in new[] { "foto_url", "foto_key", "correo", "consultorio", "presentacion" })
+            Assert.Contains(sentencias, s => s.StartsWith($"ALTER TABLE medico_acceso ADD COLUMN IF NOT EXISTS {columna} "));
     }
 
     // ===================== Convertir en pedido de Gestión de Pedidos =====================

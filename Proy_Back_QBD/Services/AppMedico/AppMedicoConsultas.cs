@@ -24,6 +24,15 @@ namespace Proy_back_QBD.Services.AppMedico
                     m.Persona != null ? m.Persona.NombreCompleto : null,
                     m.Especialidad != null ? m.Especialidad.Nombre : null));
 
+        /// <summary>Personas del directorio (con seguimiento, para leer o cambiar el teléfono) de esas filas de médicos.</summary>
+        public static IQueryable<Persona> PersonasDeMedicos(ApiContext ctx, IReadOnlyCollection<int> medicoIds)
+        {
+            var ids = medicoIds.ToList();
+            return ctx.Personas
+                .Where(p => ctx.Medicos.Any(m => m.PersonaId == p.Id && ids.Contains(m.Id ?? 0)))
+                .OrderBy(p => p.Id);
+        }
+
         /// <summary>Catálogo activo con los filtros de la app. <paramref name="soloIds"/> limita a esos productos (favoritos).</summary>
         public static IQueryable<ListaPrecio> Catalogo(ApiContext ctx, string? search, string? especialidad, string? categoria,
             IReadOnlyCollection<int>? soloIds)

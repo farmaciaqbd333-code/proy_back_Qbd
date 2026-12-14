@@ -59,6 +59,47 @@ namespace Proy_back_QBD.Services.AppMedico
         /// <summary>DNI (8 dígitos) o carné de extranjería / pasaporte (hasta 12).</summary>
         public static bool DocumentoValido(string? doc) => DocumentoPaciente.IsMatch(doc ?? "");
 
+        // ===================== Perfil del médico =====================
+
+        public const int MaxTelefono = 20;
+        public const int MaxCorreo = 120;
+        public const int MaxConsultorio = 160;
+        public const int MaxPresentacion = 280;
+        public const int MaxBytesFoto = 3 * 1024 * 1024; // la app la envía reducida (~100-200 KB)
+
+        private static readonly Regex Telefono = new(@"^\+?[0-9][0-9 ()\-]*$", RegexOptions.Compiled);
+        private static readonly Regex Correo = new(@"^[^@\s<>,;]+@[^@\s<>,;]+\.[^@\s<>,;.]{2,}$", RegexOptions.Compiled);
+
+        /// <summary>Sin espacios alrededor; null si queda vacío.</summary>
+        public static string? Limpiar(string? texto) => string.IsNullOrWhiteSpace(texto) ? null : texto.Trim();
+
+        public static bool TelefonoValido(string telefono) =>
+            telefono.Length <= MaxTelefono && Telefono.IsMatch(telefono) && telefono.Count(char.IsAsciiDigit) is >= 6 and <= 15;
+
+        public static bool CorreoValido(string correo) => correo.Length <= MaxCorreo && Correo.IsMatch(correo);
+
+        /// <summary>Bytes de un base64 (con o sin el prefijo "data:image/...;base64,"). null si no es válido.</summary>
+        public static byte[]? LeerBase64(string? texto)
+        {
+            if (string.IsNullOrWhiteSpace(texto)) return null;
+            if (texto.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) texto = texto[(texto.IndexOf(',') + 1)..];
+            try { return Convert.FromBase64String(texto); }
+            catch (FormatException) { return null; }
+        }
+
+        /// <summary>
+        /// Tipo real de la imagen según sus primeros bytes (no se confía en el nombre ni en el Content-Type enviados).
+        /// null si no es JPG, PNG o WEBP.
+        /// </summary>
+        public static (string Extension, string ContentType)? TipoDeFoto(ReadOnlySpan<byte> b)
+        {
+            if (b.Length < 12) return null;
+            if (b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF) return (".jpg", "image/jpeg");
+            if (b[..8].SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A })) return (".png", "image/png");
+            if (b[..4].SequenceEqual("RIFF"u8) && b[8..12].SequenceEqual("WEBP"u8)) return (".webp", "image/webp");
+            return null;
+        }
+
         /// <summary>Mayúsculas y sin tildes.</summary>
         public static string SinTildes(string? texto)
         {
