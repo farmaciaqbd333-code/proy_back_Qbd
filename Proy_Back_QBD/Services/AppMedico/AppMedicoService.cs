@@ -669,6 +669,7 @@ namespace Proy_back_QBD.Services.AppMedico
                     FechaModificacion = p.FechaModificacion,
                     SedeId = p.SedeId,
                     Sede = p.Sede != null ? p.Sede.Nombre : null,
+                    SedeWhatsapp = p.Sede != null ? p.Sede.Telefono : null, // se normaliza abajo
                     PacienteNombre = p.PacienteNombre,
                     PacienteDni = p.PacienteDni,
                     Observacion = p.Observacion,
@@ -681,6 +682,8 @@ namespace Proy_back_QBD.Services.AppMedico
                     Especialidad = p.Medico != null && p.Medico.Especialidad != null ? p.Medico.Especialidad.Nombre : null,
                 })
                 .ToListAsync();
+
+            foreach (var p in pedidos) p.SedeWhatsapp = WhatsappUtil.Normalizar(p.SedeWhatsapp);
 
             // Pedidos ya convertidos: el estado lo da el pedido de Gestión de Pedidos (laboratorio, entrega...)
             var enlazados = pedidos.Where(p => p.PedidoId is > 0).Select(p => p.PedidoId!.Value).Distinct().ToList();

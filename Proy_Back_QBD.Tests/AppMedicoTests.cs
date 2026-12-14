@@ -916,6 +916,33 @@ public class AppMedicoTests
             s.CambiarEstado(otro.Id, new PedidoMedicoEstadoReq { Estado = EstadosPedidoMedico.Recibido, PedidoId = 500 }, 7));
     }
 
+    [Theory]
+    [InlineData("952202143", "51952202143")]
+    [InlineData("+51 952-202-143", "51952202143")]
+    [InlineData("0051952202143", "51952202143")]
+    [InlineData("000-000-000", null)]
+    [InlineData("string", null)]
+    [InlineData("98765545", null)]
+    [InlineData("051-365412", null)]
+    [InlineData(null, null)]
+    public void Whatsapp_SoloCelularesValidos(string? telefono, string? esperado) =>
+        Assert.Equal(esperado, WhatsappUtil.Normalizar(telefono));
+
+    [Fact]
+    public async Task CrearPedido_DevuelveElWhatsappDeLaSedeElegida()
+    {
+        using var ctx = await Datos();
+        (await ctx.Sedes.SingleAsync(x => x.Id == 1)).Telefono = "952 202 143";
+        (await ctx.Sedes.SingleAsync(x => x.Id == 2)).Telefono = "000-000-000";
+        await ctx.SaveChangesAsync();
+        var s = Servicio(ctx);
+        var sesion = SesionDe(await EntrarComoPerez(s));
+        var central = await s.CrearPedido(sesion, new PedidoMedicoCreateReq { SedeId = 1, Items = { new() { ProductoId = 1, Cantidad = 1 } } });
+        Assert.Equal("51952202143", central.SedeWhatsapp);
+        var puno = await s.CrearPedido(sesion, new PedidoMedicoCreateReq { SedeId = 2, Items = { new() { ProductoId = 1, Cantidad = 1 } } });
+        Assert.Null(puno.SedeWhatsapp);
+    }
+
     [Fact]
     public async Task Convertido_ElMismoNumeroEnDosSedes_NoFallaYUsaElPedidoDelMedico()
     {

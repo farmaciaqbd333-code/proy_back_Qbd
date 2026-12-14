@@ -175,6 +175,8 @@ namespace Proy_back_QBD.Dto.AppMedico
         public DateTime FechaModificacion { get; set; }
         public int? SedeId { get; set; }
         public string? Sede { get; set; }
+        /// <summary>Celular de la sede listo para wa.me (51 + 9 dígitos); null si la sede no tiene un celular válido.</summary>
+        public string? SedeWhatsapp { get; set; }
         public string? PacienteNombre { get; set; }
         public string? PacienteDni { get; set; }
         public string? Observacion { get; set; }
