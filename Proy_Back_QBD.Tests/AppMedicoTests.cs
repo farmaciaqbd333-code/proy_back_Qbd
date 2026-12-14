@@ -613,6 +613,27 @@ public class AppMedicoTests
     }
 
     [Fact]
+    public async Task Convertido_ElMismoNumeroEnDosSedes_NoFallaYUsaElPedidoDelMedico()
+    {
+        using var ctx = await Datos();
+        var s = Servicio(ctx);
+        var sesion = SesionDe(await EntrarComoPerez(s));
+        var pm = await s.CrearPedido(sesion, new PedidoMedicoCreateReq { SedeId = 1, Items = { new() { ProductoId = 1, Cantidad = 1 } } });
+
+        // pedidos tiene clave (id, sede_id): el N° 500 existe en dos sedes
+        ctx.Pedidos.Add(new Pedido { Id = 500, Estado = "ENTREGADO", SedeId = 2, MedicoId = 99, PacienteId = 1, CreadorId = 7, ModificadorId = 7 });
+        ctx.Pedidos.Add(new Pedido { Id = 500, Estado = "EN PROCESO", SedeId = 1, MedicoId = pm.MedicoId, PacienteId = 1, CreadorId = 7, ModificadorId = 7 });
+        await ctx.SaveChangesAsync();
+
+        var enlazado = await s.CambiarEstado(pm.Id, new PedidoMedicoEstadoReq { Estado = EstadosPedidoMedico.Recibido, PedidoId = 500 }, 7);
+        Assert.Equal("EN PROCESO", enlazado.PedidoEstado);
+
+        var fila = Assert.Single(await s.ListarPedidos(1, null, 30));
+        Assert.Equal(500, fila.PedidoId);
+        Assert.Equal(EstadosPedidoMedico.EnProceso, fila.Estado);
+    }
+
+    [Fact]
     public async Task Convertir_ReutilizaAlPacienteConElMismoDni()
     {
         using var ctx = await Datos();

@@ -452,15 +452,24 @@ namespace Proy_back_QBD.Services.AppMedico
             var enlazados = pedidos.Where(p => p.PedidoId is > 0).Select(p => p.PedidoId!.Value).Distinct().ToList();
             if (enlazados.Count > 0)
             {
-                var estadosReales = await _context.Pedidos.AsNoTracking()
+                // La clave de pedidos es (id, sede_id): el mismo N° puede existir en varias sedes.
+                // Se toma el del mismo médico, luego el de la misma sede y, si aún empatan, el más reciente.
+                var reales = (await _context.Pedidos.AsNoTracking()
                     .Where(x => enlazados.Contains(x.Id))
-                    .Select(x => new { x.Id, x.Estado })
-                    .ToDictionaryAsync(x => x.Id, x => x.Estado);
+                    .Select(x => new { x.Id, x.Estado, x.SedeId, x.MedicoId, x.FechaCreacion })
+                    .ToListAsync())
+                    .ToLookup(x => x.Id);
                 foreach (var p in pedidos)
                 {
-                    if (p.PedidoId is not > 0 || !estadosReales.TryGetValue(p.PedidoId.Value, out var real)) continue;
-                    p.PedidoEstado = real;
-                    p.Estado = EstadosPedidoMedico.DesdePedido(real, p.Estado);
+                    if (p.PedidoId is not > 0) continue;
+                    var real = reales[p.PedidoId.Value]
+                        .OrderByDescending(x => x.MedicoId == p.MedicoId)
+                        .ThenByDescending(x => x.SedeId == p.SedeId)
+                        .ThenByDescending(x => x.FechaCreacion)
+                        .FirstOrDefault();
+                    if (real == null) continue;
+                    p.PedidoEstado = real.Estado;
+                    p.Estado = EstadosPedidoMedico.DesdePedido(real.Estado, p.Estado);
                 }
             }
 
@@ -603,7 +612,7 @@ namespace Proy_back_QBD.Services.AppMedico
             if (request.PedidoId is > 0 && !await _context.Pedidos.AnyAsync(p => p.Id == request.PedidoId))
                 throw new BadRequestException("El N° de pedido de Gestión de Pedidos no existe.");
             if (request.PedidoId is > 0 && await _context.Set<PedidoMedico>()
-                    .AnyAsync(p => p.PedidoId == request.PedidoId && p.Id != id))
+                    .AnyAsync(p => p.PedidoId == request.PedidoId && p.SedeId == pedido.SedeId && p.Id != id)) // mismo N° en otra sede = otro pedido
                 throw new BadRequestException($"El pedido P{request.PedidoId} ya está enlazado a otro pedido de médico.");
 
             pedido.Estado = estado!;
