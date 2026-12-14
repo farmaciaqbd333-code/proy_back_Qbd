@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace Proy_back_QBD.Services.AppMedico
@@ -58,6 +59,39 @@ namespace Proy_back_QBD.Services.AppMedico
 
         /// <summary>DNI (8 dígitos) o carné de extranjería / pasaporte (hasta 12).</summary>
         public static bool DocumentoValido(string? doc) => DocumentoPaciente.IsMatch(doc ?? "");
+
+        // ===================== Búsqueda de pacientes =====================
+
+        public const int MinBusquedaPaciente = 3;
+        public const int MaxPacientes = 15;
+
+        public static bool DniValido(string? dni) => dni is { Length: 8 } && dni.All(char.IsAsciiDigit);
+
+        /// <summary>"12345678" → "•••••678": alcanza para distinguir homónimos sin mostrar el documento.</summary>
+        public static string? OcultarDocumento(string? documento)
+        {
+            var d = Limpiar(documento);
+            if (d == null) return null;
+            return d.Length <= 3 ? new string('•', d.Length) : new string('•', d.Length - 3) + d[^3..];
+        }
+
+        /// <summary>Nombre completo en la respuesta de PeruDevs (estado, mensaje, resultado). null si no encontró a la persona.</summary>
+        public static string? NombreDeReniec(string? json)
+        {
+            if (string.IsNullOrWhiteSpace(json)) return null;
+            try
+            {
+                using var doc = JsonDocument.Parse(json);
+                if (doc.RootElement.ValueKind != JsonValueKind.Object
+                    || !doc.RootElement.TryGetProperty("estado", out var estado) || estado.ValueKind != JsonValueKind.True
+                    || !doc.RootElement.TryGetProperty("resultado", out var r) || r.ValueKind != JsonValueKind.Object) return null;
+                string? Texto(string campo) =>
+                    r.TryGetProperty(campo, out var v) && v.ValueKind == JsonValueKind.String ? Limpiar(v.GetString()) : null;
+                if (Texto("nombres") == null) return Texto("nombre_completo");
+                return string.Join(" ", new[] { Texto("nombres"), Texto("apellido_paterno"), Texto("apellido_materno") }.Where(t => t != null));
+            }
+            catch (JsonException) { return null; }
+        }
 
         // ===================== Perfil del médico =====================
 

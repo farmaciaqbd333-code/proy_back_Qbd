@@ -36,6 +36,8 @@ namespace Proy_back_QBD.Dto.AppMedico
 
         /// <summary>true: este servidor permite editar el perfil y la foto (la app oculta la edición si no viene).</summary>
         public bool PerfilEditable { get; set; } = true;
+        /// <summary>true: este servidor permite buscar pacientes y consultar el DNI (la app oculta esas opciones si no viene).</summary>
+        public bool BuscarPacientes { get; set; } = true;
         public string? FotoUrl { get; set; }
         /// <summary>Teléfono del directorio (<c>personas.telefono</c>).</summary>
         public string? Telefono { get; set; }
@@ -99,6 +101,39 @@ namespace Proy_back_QBD.Dto.AppMedico
         public List<CatalogoItemRes> Items { get; set; } = new();
     }
 
+    // ===================== Pacientes =====================
+
+    // Van por POST para que nombres y documentos no queden en las URL ni en los registros del servidor.
+
+    public class PacienteBuscarReq
+    {
+        public int SedeId { get; set; }
+        /// <summary>Parte del nombre (3 letras o más) o el documento completo.</summary>
+        public string? Texto { get; set; }
+    }
+
+    public class PacienteDniReq
+    {
+        public int SedeId { get; set; }
+        public string? Dni { get; set; }
+    }
+
+    /// <summary>Paciente de la sede tal como lo ve el médico: lo mínimo para reconocerlo.</summary>
+    public class PacienteBusquedaRes
+    {
+        public int Id { get; set; }
+        public string Nombre { get; set; } = "";
+        /// <summary>Solo los 3 últimos caracteres del documento ("•••••678").</summary>
+        public string? Documento { get; set; }
+    }
+
+    public class PacienteDniRes
+    {
+        public string Nombre { get; set; } = "";
+        /// <summary>Viene si ya es paciente de la sede; si no, el nombre salió de RENIEC.</summary>
+        public PacienteBusquedaRes? Paciente { get; set; }
+    }
+
     // ===================== Pedidos =====================
 
     public class PedidoMedicoItemReq
@@ -111,6 +146,8 @@ namespace Proy_back_QBD.Dto.AppMedico
     public class PedidoMedicoCreateReq
     {
         public int? SedeId { get; set; }
+        /// <summary>Paciente registrado en la sede del pedido. Si viene, su nombre y documento salen de la base.</summary>
+        public int? PacienteId { get; set; }
         public string? PacienteNombre { get; set; }
         public string? PacienteDni { get; set; }
         public string? Observacion { get; set; }

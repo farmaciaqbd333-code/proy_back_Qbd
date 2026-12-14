@@ -7,6 +7,9 @@ namespace Proy_back_QBD.Services.AppMedico
     /// <summary>Fila del directorio de médicos (una por sede).</summary>
     public sealed record FilaMedicoCmp(int Id, string? Cmp, int SedeId, string? Nombre, string? Especialidad);
 
+    /// <summary>Paciente de una sede.</summary>
+    public sealed record FilaPaciente(int Id, string Nombre, string? Dni);
+
     /// <summary>
     /// Consultas de la app de médicos separadas del servicio para poder revisar en pruebas
     /// que EF las traduce a SQL de PostgreSQL (ToQueryString).
@@ -31,6 +34,24 @@ namespace Proy_back_QBD.Services.AppMedico
             return ctx.Personas
                 .Where(p => ctx.Medicos.Any(m => m.PersonaId == p.Id && ids.Contains(m.Id ?? 0)))
                 .OrderBy(p => p.Id);
+        }
+
+        /// <summary>
+        /// Pacientes de la sede por documento exacto o por partes del nombre (todas deben estar, en cualquier orden).
+        /// <paramref name="palabras"/> va en mayúsculas y sin tildes (<see cref="AppMedicoReglas.SinTildes"/>).
+        /// </summary>
+        public static IQueryable<FilaPaciente> Pacientes(ApiContext ctx, int sedeId, string? documento, IEnumerable<string> palabras, int? id = null)
+        {
+            var query = ctx.Pacientes.AsNoTracking()
+                .Where(p => p.SedeId == sedeId && p.Persona != null && p.Persona.NombreCompleto != null && p.Persona.NombreCompleto != "");
+            if (id != null) query = query.Where(p => p.Id == id);
+            if (documento != null) query = query.Where(p => p.Persona!.Dni == documento);
+            foreach (var palabra in palabras)
+                query = query.Where(p => p.Persona!.NombreCompleto!.ToUpper()
+                    .Replace("Á", "A").Replace("É", "E").Replace("Í", "I").Replace("Ó", "O").Replace("Ú", "U").Replace("Ü", "U").Replace("Ñ", "N")
+                    .Contains(palabra));
+            return query.OrderBy(p => p.Persona!.NombreCompleto).ThenBy(p => p.Id)
+                .Select(p => new FilaPaciente(p.Id ?? 0, p.Persona!.NombreCompleto!, p.Persona.Dni));
         }
 
         /// <summary>Catálogo activo con los filtros de la app. <paramref name="soloIds"/> limita a esos productos (favoritos).</summary>

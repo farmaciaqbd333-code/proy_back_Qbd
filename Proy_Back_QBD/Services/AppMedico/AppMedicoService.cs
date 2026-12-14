@@ -27,6 +27,8 @@ namespace Proy_back_QBD.Services.AppMedico
         Task<List<string>> EspecialidadesCatalogo(SesionMedico sesion);
         Task MarcarFavorito(SesionMedico sesion, int productoId, bool favorito);
         Task<List<MedicoSedeRes>> Sedes(SesionMedico sesion);
+        Task<List<PacienteBusquedaRes>> BuscarPacientes(SesionMedico sesion, PacienteBuscarReq request);
+        Task<PacienteDniRes> ConsultarDni(SesionMedico sesion, PacienteDniReq request, CancellationToken ct = default);
         Task<PedidoMedicoRes> CrearPedido(SesionMedico sesion, PedidoMedicoCreateReq request);
         Task<List<PedidoMedicoRes>> MisPedidos(SesionMedico sesion);
         Task<PedidoMedicoRes> MiPedido(SesionMedico sesion, int id);
@@ -54,10 +56,15 @@ namespace Proy_back_QBD.Services.AppMedico
         private readonly string _secreto;
         private readonly IAlmacenamientoArchivos? _almacenamiento;
         private readonly ILogger<AppMedicoService>? _logger;
+        private readonly IConsultaDocumentos? _documentos;
+        private readonly ILimiteConsultas? _limite;
 
         public AppMedicoService(ApiContext context, IOptions<JwtOptions> jwt,
-            IAlmacenamientoArchivos? almacenamiento = null, ILogger<AppMedicoService>? logger = null)
+            IAlmacenamientoArchivos? almacenamiento = null, ILogger<AppMedicoService>? logger = null,
+            IConsultaDocumentos? documentos = null, ILimiteConsultas? limite = null)
         {
+            _documentos = documentos;
+            _limite = limite;
             _context = context;
             _almacenamiento = almacenamiento;
             _logger = logger;
@@ -437,6 +444,98 @@ namespace Proy_back_QBD.Services.AppMedico
                 .ToList();
         }
 
+        // ===================== Pacientes =====================
+
+        /// <summary>El médico solo consulta pacientes de las sedes donde está registrado.</summary>
+        private static void ExigirSedePropia(List<FilaMedicoCmp> filas, int sedeId)
+        {
+            if (sedeId <= 0 || filas.All(f => f.SedeId != sedeId))
+                throw new BadRequestException("Solo puedes buscar pacientes de las sedes donde estás registrado.");
+        }
+
+        private void ExigirLimite(string consulta, MedicoAcceso acceso)
+        {
+            if (_limite?.Permitir($"{consulta}:m:{acceso.Id}") == false)
+                throw new BadRequestException("Demasiadas búsquedas seguidas. Espera un minuto e intenta de nuevo.");
+        }
+
+        private static PacienteBusquedaRes APaciente(FilaPaciente p) =>
+            new() { Id = p.Id, Nombre = p.Nombre.Trim(), Documento = AppMedicoReglas.OcultarDocumento(p.Dni) };
+
+        /// <summary>
+        /// Pacientes de una sede del médico, por nombre o documento completo. Pocos resultados y sin teléfono,
+        /// dirección ni documento entero: no sirve para descargar el padrón de la sede.
+        /// </summary>
+        public async Task<List<PacienteBusquedaRes>> BuscarPacientes(SesionMedico sesion, PacienteBuscarReq request)
+        {
+            var (acceso, filas) = await SesionConFilas(sesion);
+            var sedeId = request?.SedeId ?? 0;
+            ExigirSedePropia(filas, sedeId);
+
+            var texto = AppMedicoReglas.Limpiar(request?.Texto) ?? "";
+            string? documento = null;
+            var palabras = Array.Empty<string>();
+            if (texto.Any(char.IsAsciiDigit))
+            {
+                documento = texto.Replace(" ", "");
+                if (!AppMedicoReglas.DocumentoValido(documento))
+                    throw new BadRequestException("Para buscar por documento, escríbelo completo (DNI: 8 dígitos).");
+            }
+            else
+            {
+                palabras = AppMedicoReglas.SinTildes(texto).Split(' ', StringSplitOptions.RemoveEmptyEntries).Distinct().Take(6).ToArray();
+                if (palabras.Sum(p => p.Length) < AppMedicoReglas.MinBusquedaPaciente)
+                    throw new BadRequestException($"Escribe al menos {AppMedicoReglas.MinBusquedaPaciente} letras del nombre.");
+            }
+            ExigirLimite("pac", acceso);
+
+            var pacientes = await AppMedicoConsultas.Pacientes(_context, sedeId, documento, palabras)
+                .Take(AppMedicoReglas.MaxPacientes).ToListAsync();
+            return pacientes.Select(APaciente).ToList();
+        }
+
+        /// <summary>
+        /// Nombre de un paciente nuevo por su DNI: primero entre los pacientes de la sede (si es una sede del médico)
+        /// y, si no está, en RENIEC. Solo devuelve el nombre.
+        /// </summary>
+        public async Task<PacienteDniRes> ConsultarDni(SesionMedico sesion, PacienteDniReq request, CancellationToken ct = default)
+        {
+            var (acceso, filas) = await SesionConFilas(sesion);
+            var dni = AppMedicoReglas.Limpiar(request?.Dni);
+            if (!AppMedicoReglas.DniValido(dni)) throw new BadRequestException("El DNI debe tener 8 dígitos.");
+            ExigirLimite("dni", acceso);
+
+            var sedeId = request!.SedeId;
+            if (filas.Any(f => f.SedeId == sedeId))
+            {
+                var registrado = await AppMedicoConsultas.Pacientes(_context, sedeId, dni, Array.Empty<string>()).FirstOrDefaultAsync(ct);
+                if (registrado != null)
+                    return new PacienteDniRes { Nombre = registrado.Nombre.Trim(), Paciente = APaciente(registrado) };
+            }
+
+            const string fallo = "No se pudo consultar RENIEC en este momento. Escribe el nombre del paciente.";
+            if (_documentos?.EstaConfigurado != true)
+            {
+                _logger?.LogError("Consulta de DNI (app de médicos) no configurada: falta la variable PERUDEVS_API_KEY.");
+                throw new ServerException(fallo, new InvalidOperationException("PeruDevs no configurado."));
+            }
+            RespuestaDocumento respuesta;
+            try
+            {
+                respuesta = await _documentos.ConsultarDniAsync(dni!, ct);
+            }
+            catch (Exception ex) when (ex is HttpRequestException || (ex is TaskCanceledException && !ct.IsCancellationRequested))
+            {
+                throw new ServerException(fallo, ex);
+            }
+            var status = (int)respuesta.Status;
+            if (status is 401 or 403 or 429 or >= 500)
+                throw new ServerException(fallo, new InvalidOperationException($"PeruDevs respondió {status}."));
+            var nombre = AppMedicoReglas.NombreDeReniec(respuesta.Json)
+                ?? throw new NotFoundException("No se encontró ese DNI en RENIEC. Revísalo o escribe el nombre.");
+            return new PacienteDniRes { Nombre = nombre };
+        }
+
         // ===================== Pedidos del médico =====================
 
         public async Task<PedidoMedicoRes> CrearPedido(SesionMedico sesion, PedidoMedicoCreateReq request)
@@ -464,6 +563,17 @@ namespace Proy_back_QBD.Services.AppMedico
             if (!await _context.Sedes.AnyAsync(s => s.Id == sedeId))
                 throw new BadRequestException("Elige una sede válida.");
             var medicoId = (filas.FirstOrDefault(f => f.SedeId == sedeId) ?? filas[0]).Id;
+            if (request.PacienteId is > 0)
+            {
+                // Paciente elegido de la lista: nombre y documento salen de la base, no de la app
+                ExigirSedePropia(filas, sedeId);
+                var elegido = await AppMedicoConsultas.Pacientes(_context, sedeId, null, Array.Empty<string>(), request.PacienteId).FirstOrDefaultAsync()
+                    ?? throw new BadRequestException("Ese paciente no está registrado en la sede del pedido. Búscalo de nuevo.");
+                nombrePaciente = elegido.Nombre.Trim();
+                if (nombrePaciente.Length > 200) nombrePaciente = nombrePaciente[..200];
+                dni = AppMedicoReglas.Limpiar(elegido.Dni);
+                if (dni?.Length > 12) dni = null; // no entra en pedidos_medico.paciente_dni
+            }
 
             // Precios SIEMPRE desde la base (Lista A de la sede del pedido), nunca desde la app
             // Solo productos asignados al médico: uno quitado de su lista cuenta como "no disponible"

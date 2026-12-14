@@ -525,6 +525,10 @@ public class AppMedicoTests
         Assert.Contains("nombreCompleto", cmp);
         Assert.Contains("personas", AppMedicoConsultas.PersonasDeMedicos(ctx, new[] { 10, 11 }).ToQueryString());
 
+        var pacientes = AppMedicoConsultas.Pacientes(ctx, 1, "40112233", new[] { "PENA", "JOSE" }, id: 5).Take(15).ToQueryString();
+        Assert.Contains("pacientes", pacientes);
+        Assert.Contains("sede_id", pacientes);
+
         // Ejecutadas contra un PostgreSQL simulado (0 filas)
         var s = Servicio(ctx);
         Assert.Empty(await s.ListarPedidos(1, "PENDIENTE", 30));
@@ -710,6 +714,144 @@ public class AppMedicoTests
         var sentencias = DatabaseStartupMigrator.SentenciasSql(DatabaseStartupMigrator.LeerSqlEmbebido("app_medico.sql"));
         foreach (var columna in new[] { "foto_url", "foto_key", "correo", "consultorio", "presentacion" })
             Assert.Contains(sentencias, s => s.StartsWith($"ALTER TABLE medico_acceso ADD COLUMN IF NOT EXISTS {columna} "));
+    }
+
+    // ===================== Pacientes: búsqueda y DNI =====================
+
+    private sealed class ReniecFalso : IConsultaDocumentos
+    {
+        public bool EstaConfigurado { get; set; } = true;
+        public int Consultas { get; private set; }
+        public RespuestaDocumento Respuesta { get; set; } = new(System.Net.HttpStatusCode.OK,
+            "{\"estado\":true,\"mensaje\":\"Encontrado\",\"resultado\":{\"nombres\":\"MARIA LUZ\",\"apellido_paterno\":\"SOTO\",\"apellido_materno\":\"RIOS\",\"direccion\":\"AV X\"}}");
+
+        public Task<RespuestaDocumento> ConsultarDniAsync(string dni, CancellationToken ct = default)
+        {
+            Consultas++;
+            return Task.FromResult(Respuesta);
+        }
+
+        public Task<RespuestaDocumento> ConsultarRucAsync(string ruc, CancellationToken ct = default) => throw new NotSupportedException();
+    }
+
+    /// <summary>José Peña en Central (1) y Puno (2); Rosa Díaz solo en Juliaca (3), donde la Dra. Pérez no está.</summary>
+    private static async Task<(ApiContext Ctx, AppMedicoService S, ReniecFalso Reniec, SesionMedico Sesion)> DatosPacientes(int limite = 100)
+    {
+        var ctx = await Datos();
+        ctx.Personas.AddRange(
+            new Persona { Id = 50, NombreCompleto = " José Peña Díaz ", Dni = "40112233", Telefono = "999111222" },
+            new Persona { Id = 51, NombreCompleto = "ROSA DIAZ", Dni = "40445566" });
+        ctx.Pacientes.AddRange(
+            new Paciente { Id = 500, PersonaId = 50, SedeId = 1, CreadorId = 1, ModificadorId = 1 },
+            new Paciente { Id = 501, PersonaId = 50, SedeId = 2, CreadorId = 1, ModificadorId = 1 },
+            new Paciente { Id = 502, PersonaId = 51, SedeId = 3, CreadorId = 1, ModificadorId = 1 });
+        await ctx.SaveChangesAsync();
+        var reniec = new ReniecFalso();
+        var s = new AppMedicoService(ctx, Options.Create(new JwtOptions { Secret = Secreto }),
+            documentos: reniec, limite: new LimiteConsultasPorMinuto(limite));
+        return (ctx, s, reniec, SesionDe(await EntrarComoPerez(s)));
+    }
+
+    [Theory]
+    [InlineData("pena jose")] // sin tildes ni orden
+    [InlineData("PEÑ")]
+    [InlineData("40112233")]
+    public async Task BuscarPacientes_SoloLosDeLaSede_ConDocumentoOculto(string texto)
+    {
+        var (ctx, s, _, sesion) = await DatosPacientes();
+        using (ctx)
+        {
+            var p = Assert.Single(await s.BuscarPacientes(sesion, new PacienteBuscarReq { SedeId = 1, Texto = texto }));
+            Assert.Equal(500, p.Id);
+            Assert.Equal("José Peña Díaz", p.Nombre);
+            Assert.Equal("•••••233", p.Documento);
+        }
+    }
+
+    [Theory]
+    [InlineData(3, "rosa")] // sede donde no está registrada
+    [InlineData(0, "rosa")]
+    [InlineData(1, "jo")]
+    [InlineData(1, " ")]
+    [InlineData(1, "4011")] // documento incompleto: no se puede tantear
+    public async Task BuscarPacientes_SedeAjenaOTextoCorto_NoBusca(int sedeId, string texto)
+    {
+        var (ctx, s, _, sesion) = await DatosPacientes();
+        using (ctx)
+            await Assert.ThrowsAsync<BadRequestException>(() => s.BuscarPacientes(sesion, new PacienteBuscarReq { SedeId = sedeId, Texto = texto }));
+    }
+
+    [Fact]
+    public async Task BuscarPacientes_TieneLimitePorMinuto()
+    {
+        var (ctx, s, _, sesion) = await DatosPacientes(limite: 2);
+        using (ctx)
+        {
+            var req = new PacienteBuscarReq { SedeId = 1, Texto = "jose" };
+            await s.BuscarPacientes(sesion, req);
+            await s.BuscarPacientes(sesion, req);
+            var ex = await Assert.ThrowsAsync<BadRequestException>(() => s.BuscarPacientes(sesion, req));
+            Assert.Contains("Demasiadas", ex.Message);
+        }
+    }
+
+    [Fact]
+    public async Task ConsultarDni_PrimeroLaSede_LuegoReniec()
+    {
+        var (ctx, s, reniec, sesion) = await DatosPacientes();
+        using (ctx)
+        {
+            var conocido = await s.ConsultarDni(sesion, new PacienteDniReq { SedeId = 1, Dni = "40112233" });
+            Assert.Equal(500, conocido.Paciente!.Id);
+            Assert.Equal(0, reniec.Consultas);
+
+            var nuevo = await s.ConsultarDni(sesion, new PacienteDniReq { SedeId = 1, Dni = " 70123456 " });
+            Assert.Equal("MARIA LUZ SOTO RIOS", nuevo.Nombre);
+            Assert.Null(nuevo.Paciente);
+
+            // Es paciente de otra sede: no se revela, se consulta RENIEC
+            Assert.Null((await s.ConsultarDni(sesion, new PacienteDniReq { SedeId = 3, Dni = "40445566" })).Paciente);
+            Assert.Equal(2, reniec.Consultas);
+
+            await Assert.ThrowsAsync<BadRequestException>(() => s.ConsultarDni(sesion, new PacienteDniReq { SedeId = 1, Dni = "1234567A" }));
+        }
+    }
+
+    [Fact]
+    public async Task ConsultarDni_NoEncontradoOReniecCaido()
+    {
+        var (ctx, s, reniec, sesion) = await DatosPacientes();
+        using (ctx)
+        {
+            var req = new PacienteDniReq { SedeId = 1, Dni = "70123456" };
+            reniec.Respuesta = new(System.Net.HttpStatusCode.OK, "{\"estado\":false,\"mensaje\":\"No encontrado\"}");
+            await Assert.ThrowsAsync<NotFoundException>(() => s.ConsultarDni(sesion, req));
+            // Clave vencida del servidor: no debe verse como sesión inválida del médico
+            reniec.Respuesta = new(System.Net.HttpStatusCode.Unauthorized, "");
+            await Assert.ThrowsAsync<ServerException>(() => s.ConsultarDni(sesion, req));
+            reniec.EstaConfigurado = false;
+            await Assert.ThrowsAsync<ServerException>(() => s.ConsultarDni(sesion, req));
+        }
+    }
+
+    [Fact]
+    public async Task CrearPedido_ConPacienteRegistrado_TomaSusDatosDeLaBase()
+    {
+        var (ctx, s, _, sesion) = await DatosPacientes();
+        using (ctx)
+        {
+            PedidoMedicoCreateReq Req(int sedeId, int pacienteId) => new()
+            {
+                SedeId = sedeId, PacienteId = pacienteId, PacienteNombre = "OTRO", PacienteDni = "99999999",
+                Items = { new() { ProductoId = 1, Cantidad = 1 } },
+            };
+            var pedido = await s.CrearPedido(sesion, Req(1, 500));
+            Assert.Equal("José Peña Díaz", pedido.PacienteNombre);
+            Assert.Equal("40112233", pedido.PacienteDni);
+
+            await Assert.ThrowsAsync<BadRequestException>(() => s.CrearPedido(sesion, Req(1, 501))); // es de Puno
+            await Assert.ThrowsAsync<BadRequestException>(() => s.CrearPedido(sesion, Req(3, 502))); // sede ajena
+        }
     }
 
     // ===================== Convertir en pedido de Gestión de Pedidos =====================

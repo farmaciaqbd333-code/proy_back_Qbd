@@ -92,6 +92,16 @@ namespace Proy_back_QBD.Controllers
         [HttpGet("sedes")]
         public async Task<IActionResult> Sedes() => Ok(await _service.Sedes(Sesion));
 
+        /// <summary>Busca pacientes de una sede donde el médico está registrado (nombre o documento completo; máximo 15).</summary>
+        [HttpPost("pacientes/buscar")]
+        public async Task<IActionResult> BuscarPacientes([FromBody] PacienteBuscarReq request) =>
+            Ok(await _service.BuscarPacientes(Sesion, request));
+
+        /// <summary>Nombre de una persona por su DNI: pacientes de la sede y, si no está, RENIEC.</summary>
+        [HttpPost("pacientes/dni")]
+        public async Task<IActionResult> ConsultarDni([FromBody] PacienteDniReq request, CancellationToken ct) =>
+            Ok(await _service.ConsultarDni(Sesion, request, ct));
+
         /// <summary>Envía un pedido. Los precios se toman de la Lista A en el servidor.</summary>
         [HttpPost("pedidos")]
         public async Task<IActionResult> CrearPedido([FromBody] PedidoMedicoCreateReq request) =>
