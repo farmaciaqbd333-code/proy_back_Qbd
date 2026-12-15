@@ -12,6 +12,7 @@ namespace Proy_back_QBD.Dto.Response
         public PersMedRes2? Persona { get; set; }
         public string? NombreCompleto { get; set; }
         public string? Cmp { get; set; }
+        public string Tipo { get; set; } = TiposMedico.Medico;
     }
     public class MedicoCreateResponse
     {
@@ -31,6 +32,7 @@ namespace Proy_back_QBD.Dto.Response
         public string? NumeroEspecialidad { get; set; }
         public PersMedRes? PersonaFk { get; set; }  // Puede ser nulo
         public string? Cmp { get; set; }
+        public string Tipo { get; set; } = TiposMedico.Medico;
     }
     
 }

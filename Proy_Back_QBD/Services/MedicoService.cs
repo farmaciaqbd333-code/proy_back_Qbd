@@ -23,11 +23,36 @@ namespace Proy_back_QBD.Services
             MedicoCreateResponse response = new MedicoCreateResponse();
             Persona persona = _mapper.Map<Persona>(request.PersonaCReq);
             persona.ModificadorId = persona.CreadorId;
+            var tipo = TiposMedico.Normalizar(request.Tipo);
+            request.Cmp = string.IsNullOrWhiteSpace(request.Cmp) ? null : request.Cmp.Trim().ToUpperInvariant();
+            if (tipo == TiposMedico.Clinica)
+            {
+                if (request.Cmp == null)
+                    request.Cmp = await SiguienteCodigoClinica();
+                else if (!TiposMedico.EsCodigoClinica(request.Cmp))
+                {
+                    response.Msg = $"El código de una clínica empieza con {TiposMedico.PrefijoCodigo} (por ejemplo {TiposMedico.PrefijoCodigo}0001). Déjalo vacío y se genera solo.";
+                    return response;
+                }
+                // El código entra a la app: no puede ser de otra clínica (una misma clínica sí puede estar en varias sedes)
+                var otroNombre = await _context.Medicos.Where(m => m.Cmp == request.Cmp)
+                    .Select(m => m.Persona!.NombreCompleto).FirstOrDefaultAsync();
+                if (otroNombre != null && !MismoNombre(otroNombre, request.PersonaCReq?.NombreCompleto))
+                {
+                    response.Msg = $"El código {request.Cmp} ya es de {otroNombre.Trim()}.";
+                    return response;
+                }
+            }
+            else if (TiposMedico.EsCodigoClinica(request.Cmp))
+            {
+                response.Msg = $"Un CMP no puede empezar con {TiposMedico.PrefijoCodigo}: esos códigos son de clínicas.";
+                return response;
+            }
             bool existe = await _context.Medicos
                 .AnyAsync(p => p.Cmp == request.Cmp && p.SedeId == request.SedeId);
             if (existe)
             {
-                response.Msg = "Ya existe este CMP";
+                response.Msg = tipo == TiposMedico.Clinica ? "Ya existe este código en la sede" : "Ya existe este CMP";
                 return response;
             }
             await _context.Personas.AddAsync(persona);
@@ -36,6 +61,7 @@ namespace Proy_back_QBD.Services
 
             medico.PersonaId = persona.Id;
             medico.ModificadorId = medico.CreadorId;
+            medico.Tipo = tipo;
             await _context.Medicos.AddAsync(medico);
             await _context.SaveChangesAsync();
             response.Msg = "Creado Exitosamente";
@@ -54,8 +80,21 @@ namespace Proy_back_QBD.Services
                 response.Msg = "no se encontró";
                 return response;
             }
+            var tipo = request.Tipo == null ? medico.Tipo : TiposMedico.Normalizar(request.Tipo);
+            var cmp = string.IsNullOrWhiteSpace(request.Cmp) ? null : request.Cmp.Trim().ToUpperInvariant();
+            if (tipo == TiposMedico.Clinica && !TiposMedico.EsCodigoClinica(cmp))
+            {
+                response.Msg = $"El código de una clínica empieza con {TiposMedico.PrefijoCodigo} (por ejemplo {TiposMedico.PrefijoCodigo}0001).";
+                return response;
+            }
+            if (tipo == TiposMedico.Medico && TiposMedico.EsCodigoClinica(cmp))
+            {
+                response.Msg = $"Un CMP no puede empezar con {TiposMedico.PrefijoCodigo}: esos códigos son de clínicas.";
+                return response;
+            }
             _mapper.Map(request, medico);
             _mapper.Map(request.PersonaCReq, medico.Persona);
+            medico.Tipo = tipo;
             response.Msg = "Medico Actualizado";
             response.MedicoRes = medico;
             await _context.SaveChangesAsync();
@@ -85,7 +124,8 @@ namespace Proy_back_QBD.Services
                 NumeroEspecialidad = a.NumeroEspecialidad,
                 Persona = _mapper.Map<PersMedRes2>(a.Persona),
                 NombreCompleto = $"{a.Persona.NombreCompleto} ",
-                Cmp = a.Cmp
+                Cmp = a.Cmp,
+                Tipo = a.Tipo
             })
             .ToListAsync();
 
@@ -95,6 +135,20 @@ namespace Proy_back_QBD.Services
             }
             return response;
         }
+
+        /// <summary>Siguiente código libre: CL0001, CL0002... (mira todas las sedes).</summary>
+        private async Task<string> SiguienteCodigoClinica()
+        {
+            var codigos = await _context.Medicos
+                .Where(m => m.Cmp != null && m.Cmp.StartsWith(TiposMedico.PrefijoCodigo))
+                .Select(m => m.Cmp!).ToListAsync();
+            var mayor = codigos.Select(c => int.TryParse(c[TiposMedico.PrefijoCodigo.Length..], out var n) ? n : 0)
+                .DefaultIfEmpty(0).Max();
+            return $"{TiposMedico.PrefijoCodigo}{mayor + 1:D4}";
+        }
+
+        private static bool MismoNombre(string a, string? b) =>
+            string.Equals(a.Trim(), b?.Trim(), StringComparison.OrdinalIgnoreCase);
 
         public async Task<MedicoFindIdResponse?> ObtenerById(int id)
         {
@@ -109,6 +163,7 @@ namespace Proy_back_QBD.Services
                 NumeroEspecialidad = a.NumeroEspecialidad,
                 PersonaFk = _mapper.Map<PersMedRes>(a.Persona),
                 Cmp = a.Cmp,
+                Tipo = a.Tipo,
             })
             .FirstAsync();
 

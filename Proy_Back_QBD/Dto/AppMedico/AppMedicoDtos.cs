@@ -24,7 +24,10 @@ namespace Proy_back_QBD.Dto.AppMedico
 
     public class MedicoPerfilRes
     {
+        /// <summary>CMP del médico o código de la clínica.</summary>
         public string Cmp { get; set; } = "";
+        /// <summary>MEDICO o CLINICA (la app cambia sus textos: "Código" en vez de "CMP", sin "Dr(a).").</summary>
+        public string Tipo { get; set; } = "MEDICO";
         public int MedicoId { get; set; }
         public string Nombre { get; set; } = "";
         public string? Especialidad { get; set; }

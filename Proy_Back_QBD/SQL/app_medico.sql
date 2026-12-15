@@ -34,6 +34,10 @@ ALTER TABLE medico_acceso ADD COLUMN IF NOT EXISTS correo VARCHAR(120) NULL;
 ALTER TABLE medico_acceso ADD COLUMN IF NOT EXISTS consultorio VARCHAR(160) NULL;
 ALTER TABLE medico_acceso ADD COLUMN IF NOT EXISTS presentacion VARCHAR(280) NULL;
 
+-- Clínicas: van en el mismo directorio de médicos (tabla medicos) y piden igual que un médico.
+-- Su "cmp" es un código que genera QBD (CL0001, CL0002...), con el que entran a la app.
+ALTER TABLE medicos ADD COLUMN IF NOT EXISTS tipo VARCHAR(10) NOT NULL DEFAULT 'MEDICO';
+
 -- Favoritos del médico (relación médico ↔ producto de lista_precios_av). No restringe el catálogo.
 CREATE TABLE IF NOT EXISTS medico_producto_favorito (
     id SERIAL PRIMARY KEY,

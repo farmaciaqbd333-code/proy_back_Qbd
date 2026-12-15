@@ -96,7 +96,7 @@ namespace Proy_back_QBD.Services.AppMedico
             var acceso = await Sesion(sesion);
             var filas = await FilasDelCmp(acceso.Cmp);
             if (filas.Count == 0)
-                throw new NoAutorizadoException("Tu CMP ya no figura en el directorio de médicos de QBD.");
+                throw new NoAutorizadoException("Tu CMP o código ya no figura en el directorio de QBD.");
             return (acceso, filas);
         }
 
@@ -118,6 +118,7 @@ namespace Proy_back_QBD.Services.AppMedico
             return new MedicoPerfilRes
             {
                 Cmp = acceso.Cmp,
+                Tipo = principal.Tipo,
                 MedicoId = principal.Id,
                 Nombre = (principal.Nombre ?? "").Trim(),
                 Especialidad = principal.Especialidad,
@@ -146,10 +147,10 @@ namespace Proy_back_QBD.Services.AppMedico
 
         public async Task<MedicoLoginRes> Login(MedicoLoginReq request)
         {
-            const string incorrecto = "CMP o contraseña incorrectos.";
+            const string incorrecto = "CMP / código o contraseña incorrectos.";
             var cmp = AppMedicoReglas.NormalizarCmp(request?.Cmp);
             if (cmp.Length == 0 || string.IsNullOrWhiteSpace(request?.Contrasena))
-                throw new BadRequestException("Ingresa tu CMP y tu contraseña.");
+                throw new BadRequestException("Ingresa tu CMP (o el código de tu clínica) y tu contraseña.");
 
             var acceso = await _context.Set<MedicoAcceso>().FirstOrDefaultAsync(a => a.Cmp == cmp);
             if (acceso == null) throw new NoAutorizadoException(incorrecto);
@@ -175,7 +176,7 @@ namespace Proy_back_QBD.Services.AppMedico
 
             var filas = await FilasDelCmp(cmp);
             if (filas.Count == 0)
-                throw new NoAutorizadoException("Tu CMP no figura en el directorio de médicos de QBD.");
+                throw new NoAutorizadoException("Tu CMP o código no figura en el directorio de QBD.");
 
             acceso.IntentosFallidos = 0;
             acceso.BloqueadoHasta = null;
@@ -745,7 +746,7 @@ namespace Proy_back_QBD.Services.AppMedico
                 ?? throw new NotFoundException("No se encontró el médico.");
             var cmp = AppMedicoReglas.NormalizarCmp(medico.Cmp);
             if (cmp.Length == 0)
-                throw new BadRequestException("El médico no tiene CMP registrado: primero completa su CMP en el directorio.");
+                throw new BadRequestException("No tiene CMP o código registrado: primero complétalo en el directorio.");
 
             string? temporal = null;
             if (string.IsNullOrWhiteSpace(contrasena))

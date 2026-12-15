@@ -41,9 +41,25 @@ namespace Proy_back_QBD.Models
         public Usuario? Modificador { get; set; }
         [Column("cmp")]
         public string? Cmp { get; set; }
+        /// <summary>MEDICO o CLINICA. En una clínica, <see cref="Cmp"/> es su código de QBD (CL0001...).</summary>
+        [Column("tipo")]
+        public string Tipo { get; set; } = TiposMedico.Medico;
         [JsonIgnore]
         public List<Pedido>? Pedidos { get; set; }
 
     }
 
+    public static class TiposMedico
+    {
+        public const string Medico = "MEDICO";
+        public const string Clinica = "CLINICA";
+        /// <summary>Prefijo de los códigos de clínica. Ningún CMP empieza así.</summary>
+        public const string PrefijoCodigo = "CL";
+
+        public static string Normalizar(string? tipo) =>
+            string.Equals(tipo?.Trim(), Clinica, StringComparison.OrdinalIgnoreCase) ? Clinica : Medico;
+
+        public static bool EsCodigoClinica(string? codigo) =>
+            codigo != null && codigo.Trim().StartsWith(PrefijoCodigo, StringComparison.OrdinalIgnoreCase);
+    }
 }

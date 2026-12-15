@@ -5,7 +5,7 @@ using Proy_back_QBD.Models;
 namespace Proy_back_QBD.Services.AppMedico
 {
     /// <summary>Fila del directorio de médicos (una por sede).</summary>
-    public sealed record FilaMedicoCmp(int Id, string? Cmp, int SedeId, string? Nombre, string? Especialidad);
+    public sealed record FilaMedicoCmp(int Id, string? Cmp, int SedeId, string? Nombre, string? Especialidad, string Tipo = TiposMedico.Medico);
 
     /// <summary>Paciente de una sede.</summary>
     public sealed record FilaPaciente(int Id, string Nombre, string? Dni);
@@ -25,7 +25,7 @@ namespace Proy_back_QBD.Services.AppMedico
                 .Where(m => m.Cmp != null && m.Cmp.EndsWith(cmpNormal))
                 .Select(m => new FilaMedicoCmp(m.Id ?? 0, m.Cmp, m.SedeId ?? 0, // 0 = médico sin sede
                     m.Persona != null ? m.Persona.NombreCompleto : null,
-                    m.Especialidad != null ? m.Especialidad.Nombre : null));
+                    m.Especialidad != null ? m.Especialidad.Nombre : null, m.Tipo));
 
         /// <summary>Personas del directorio (con seguimiento, para leer o cambiar el teléfono) de esas filas de médicos.</summary>
         public static IQueryable<Persona> PersonasDeMedicos(ApiContext ctx, IReadOnlyCollection<int> medicoIds)
