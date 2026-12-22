@@ -398,9 +398,15 @@ namespace proy_back_Qbd.Services
                 .FirstOrDefaultAsync()
                 ?? throw new NotFoundException("No se encontró la compra");
 
+            var idsInsumos = response.ListaInsumos!.Select(i => i.Id).ToList();
+            var analisis = await _context.ComprasAnalisis.AsNoTracking()
+                .Where(a => a.IdCompraInsumo != null && idsInsumos.Contains(a.IdCompraInsumo.Value))
+                .ToDictionaryAsync(a => a.IdCompraInsumo!.Value, a => new AnalisisRes(a.Nombre, a.Url));
+
             // Lógica que EF Core no puede traducir
             foreach (var item in response.ListaInsumos)
             {
+                item.Analisis = analisis.GetValueOrDefault(item.Id);
                 item.Reg = Alfanumerico.ConvertToBase36(item.Id).PadLeft(2, '0');
                 item.Conformidad = UtilConformidad.CalcularConformidad(item.FechaVencimiento);
             }
@@ -440,31 +446,39 @@ namespace proy_back_Qbd.Services
 
             return response;
         }
-        public Task<bool> ExisteCompra(int idCompra) => _context.Compras.AnyAsync(c => c.Id == idCompra);
+        public Task<bool> EsInsumoMp(int idCompraInsumo) =>
+            _context.CompraInsumos.AnyAsync(i => i.Id == idCompraInsumo
+                && i.Insumo != null && i.Insumo.Familia != null && i.Insumo.Familia.Abreviatura == "MP");
 
-        public async Task<AnalisisRes> AgregarAnalisis(int idCompra, string nombre, string url, int idUsuario)
+        public async Task<AnalisisRes> GuardarAnalisis(int idCompraInsumo, string nombre, string url, int idUsuario)
         {
-            var analisis = new CompraAnalisis
+            // Un solo PDF por insumo: el nuevo reemplaza al anterior (el archivo viejo queda en el almacenamiento)
+            var analisis = await _context.ComprasAnalisis.FirstOrDefaultAsync(a => a.IdCompraInsumo == idCompraInsumo);
+            if (analisis == null)
             {
-                IdCompra = idCompra,
-                Nombre = nombre,
-                Url = url,
-                IdCreador = idUsuario > 0 ? idUsuario : null,
-                FechaCreacion = DateTime.UtcNow,
-            };
-            // Un solo PDF por orden: el nuevo reemplaza al anterior (el archivo viejo queda en el almacenamiento)
-            _context.ComprasAnalisis.RemoveRange(await _context.ComprasAnalisis.Where(a => a.IdCompra == idCompra).ToListAsync());
-            _context.ComprasAnalisis.Add(analisis);
+                analisis = new CompraAnalisis
+                {
+                    IdCompra = await _context.CompraInsumos.Where(i => i.Id == idCompraInsumo).Select(i => i.IdCompra).SingleAsync(),
+                    IdCompraInsumo = idCompraInsumo,
+                    Nombre = nombre,
+                    Url = url,
+                };
+                _context.ComprasAnalisis.Add(analisis);
+            }
+            analisis.Nombre = nombre;
+            analisis.Url = url;
+            analisis.IdCreador = idUsuario > 0 ? idUsuario : null;
+            analisis.FechaCreacion = DateTime.UtcNow;
             await _context.SaveChangesAsync();
-            return new AnalisisRes(analisis.Id, analisis.Nombre, analisis.Url);
+            return new AnalisisRes(analisis.Nombre, analisis.Url);
         }
 
-        public async Task<bool> QuitarAnalisis(int idCompra, int idAnalisis)
+        public async Task<bool> QuitarAnalisis(int idCompraInsumo)
         {
-            var analisis = await _context.ComprasAnalisis.Where(a => a.IdCompra == idCompra).ToListAsync();
-            if (!analisis.Any(a => a.Id == idAnalisis)) return false;
+            var analisis = await _context.ComprasAnalisis.FirstOrDefaultAsync(a => a.IdCompraInsumo == idCompraInsumo);
+            if (analisis == null) return false;
             // El archivo queda en el almacenamiento por si hay que recuperarlo
-            _context.ComprasAnalisis.RemoveRange(analisis);
+            _context.ComprasAnalisis.Remove(analisis);
             await _context.SaveChangesAsync();
             return true;
         }
@@ -503,16 +517,6 @@ namespace proy_back_Qbd.Services
             .ToListAsync();
 
             if (ordenesEnviadasRes.Count() == 0) return new List<LabListaRes>();
-
-            var analisis = (await _context.ComprasAnalisis.AsNoTracking()
-                    .Where(a => query.Any(c => c.Id == a.IdCompra))
-                    .OrderBy(a => a.Id)
-                    .ToListAsync())
-                .ToLookup(a => a.IdCompra, a => new AnalisisRes(a.Id, a.Nombre, a.Url));
-            foreach (var orden in ordenesEnviadasRes)
-            {
-                orden.Analisis = analisis[orden.Id].TakeLast(1).ToList();
-            }
 
             return ordenesEnviadasRes;
         }

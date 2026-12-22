@@ -31,13 +31,25 @@ public class AnalisisYTiposTests
     private static ApiContext Contexto() =>
         new(new DbContextOptionsBuilder<ApiContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
 
-    private static Compra Orden(int id, int sede) => new()
+    /// <summary>Una orden con dos insumos MP (11 y 12) y uno de otra familia (13).</summary>
+    private static async Task<ApiContext> ConOrden()
     {
-        Id = id, Moneda = "S/", TipoCambio = 1, FechaCotizacion = DateTime.Today, Modalidad = "", Observaciones = "",
-        IdSede = sede, EstadoCompra = "LABORATORIO", IdCreador = 1, Igv = true, Familia = "MP",
-        CompraInsumos = new(), CompraEmpaques = new(),
-        IdProveedor = 1,
-    };
+        var ctx = Contexto();
+        ctx.Usuarios.Add(new Usuario { Id = 1, Codigo = "ADMIN", Contrasena = "x" });
+        ctx.Set<Proveedor>().Add(new Proveedor { Id = 1, NumeroProv = "20", Datos = "QUIMICA", IdCreador = 1 });
+        ctx.Familias.AddRange(new Familia { Id = 1, Nombre = "MP", Abreviatura = "MP" }, new Familia { Id = 8, Nombre = "PI", Abreviatura = "PI" });
+        Insumo Ins(int id, int fam) => new() { Id = id, Descripcion = "I" + id, UnidadMedida = "G", FactorCorreccion = "1", IdFamilia = fam };
+        ctx.Insumos.AddRange(Ins(1, 1), Ins(2, 1), Ins(3, 8));
+        ctx.Compras.Add(new Compra
+        {
+            Id = 1, IdProveedor = 1, Moneda = "S/", TipoCambio = 1, FechaCotizacion = DateTime.Today, Modalidad = "", Observaciones = "",
+            IdSede = 15, EstadoCompra = "LABORATORIO", IdCreador = 1, Igv = true, Familia = "MP",
+        });
+        foreach (var i in new[] { 1, 2, 3 })
+            ctx.CompraInsumos.Add(new CompraInsumos { Id = 10 + i, IdCompra = 1, IdInsumo = i, CantidadSolicitada = 1, IdCreador = 1, Um = "G" });
+        await ctx.SaveChangesAsync();
+        return ctx;
+    }
 
     private static IFormFile Archivo(string texto, string nombre)
     {
@@ -52,46 +64,38 @@ public class AnalisisYTiposTests
         };
 
     [Fact]
-    public async Task Analisis_SubirOtroReemplazaAlAnterior_YSePuedeQuitar()
+    public async Task Analisis_EsPorInsumo_SubirOtroReemplaza_YSePuedeQuitar()
     {
-        using var ctx = Contexto();
-        ctx.Usuarios.Add(new Usuario { Id = 1, Codigo = "ADMIN", Contrasena = "x" });
-        ctx.Set<Proveedor>().Add(new Proveedor { Id = 1, NumeroProv = "20", Datos = "QUIMICA", IdCreador = 1 });
-        ctx.Compras.AddRange(Orden(1, 15), Orden(2, 15));
-        // La orden 2 quedó con dos PDF de cuando se permitían varios: vale el último
-        ctx.ComprasAnalisis.AddRange(
-            new CompraAnalisis { IdCompra = 2, Nombre = "viejo.pdf", Url = "u1" },
-            new CompraAnalisis { IdCompra = 2, Nombre = "ultimo.pdf", Url = "u2" });
+        using var ctx = await ConOrden();
+        ctx.ComprasAnalisis.Add(new CompraAnalisis { IdCompra = 1, Nombre = "de-la-orden.pdf", Url = "u" }); // de cuando era por orden
         await ctx.SaveChangesAsync();
         var c = Controlador(ctx, new AlmacenFalso());
-        var servicio = new CompraLaboratorioService(ctx, null!);
-        async Task<List<AnalisisRes>> De(int id) => (await servicio.Listar(["LABORATORIO"], 15)).Single(o => o.Id == id).Analisis;
+        async Task<string?> De(int id) => (await new CompraLaboratorioService(ctx, null!).GetDetalleCompraLab(1))
+            .ListaInsumos!.Single(i => i.Id == id).Analisis?.Nombre;
 
-        Assert.IsType<OkObjectResult>(await c.SubirAnalisis(1, Archivo("%PDF-1.4 a", "urea.pdf"), default));
-        Assert.IsType<OkObjectResult>(await c.SubirAnalisis(1, Archivo("%PDF-1.7 b", "zinc.pdf"), default));
-        Assert.Equal("zinc.pdf", (await De(1)).Single().Nombre);
-        Assert.Equal(1, ctx.ComprasAnalisis.Count(a => a.IdCompra == 1));
+        Assert.Null(await De(11));
+        Assert.IsType<OkObjectResult>(await c.SubirAnalisis(11, Archivo("%PDF-1.4 a", "urea.pdf"), default));
+        Assert.IsType<OkObjectResult>(await c.SubirAnalisis(12, Archivo("%PDF-1.4 a", "zinc.pdf"), default));
+        Assert.IsType<OkObjectResult>(await c.SubirAnalisis(11, Archivo("%PDF-1.7 b", "urea-2.pdf"), default));
+        Assert.Equal(("urea-2.pdf", "zinc.pdf"), (await De(11), await De(12)));
+        Assert.Equal(1, ctx.ComprasAnalisis.Count(a => a.IdCompraInsumo == 11));
 
-        var ultimo = (await De(2)).Single();
-        Assert.Equal("ultimo.pdf", ultimo.Nombre);
-        Assert.IsType<NotFoundObjectResult>(await c.QuitarAnalisis(1, ultimo.Id)); // es de otra orden
-        Assert.IsType<NoContentResult>(await c.QuitarAnalisis(2, ultimo.Id));
-        Assert.Empty(await De(2)); // no reaparece el viejo
-        Assert.Single(await De(1));
+        Assert.IsType<NoContentResult>(await c.QuitarAnalisis(11));
+        Assert.IsType<NotFoundObjectResult>(await c.QuitarAnalisis(11));
+        Assert.Equal((null, "zinc.pdf"), (await De(11), await De(12)));
     }
 
     [Fact]
-    public async Task Analisis_RechazaLoQueNoEsPdf_YOrdenesQueNoExisten()
+    public async Task Analisis_RechazaLoQueNoEsPdf_YLoQueNoEsMp()
     {
-        using var ctx = Contexto();
-        ctx.Compras.Add(Orden(1, 15));
-        await ctx.SaveChangesAsync();
+        using var ctx = await ConOrden();
         var almacen = new AlmacenFalso();
         var c = Controlador(ctx, almacen);
 
-        Assert.IsType<BadRequestObjectResult>(await c.SubirAnalisis(1, Archivo("<html>", "falso.pdf"), default));
-        Assert.IsType<BadRequestObjectResult>(await c.SubirAnalisis(1, null, default));
-        Assert.IsType<NotFoundObjectResult>(await c.SubirAnalisis(99, Archivo("%PDF-1.4", "a.pdf"), default));
+        Assert.IsType<BadRequestObjectResult>(await c.SubirAnalisis(11, Archivo("<html>", "falso.pdf"), default));
+        Assert.IsType<BadRequestObjectResult>(await c.SubirAnalisis(11, null, default));
+        Assert.IsType<BadRequestObjectResult>(await c.SubirAnalisis(13, Archivo("%PDF-1.4", "a.pdf"), default)); // familia PI
+        Assert.IsType<BadRequestObjectResult>(await c.SubirAnalisis(99, Archivo("%PDF-1.4", "a.pdf"), default));
         Assert.Empty(almacen.Subidos);
     }
 

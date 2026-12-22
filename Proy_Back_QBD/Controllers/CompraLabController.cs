@@ -68,12 +68,12 @@ namespace proy_back_Qbd.Controllers
         }
 
         /// <summary>
-        /// Sube un PDF de análisis y lo guarda en la orden de compra
+        /// Sube el PDF de análisis de un insumo MP de la compra; si ya tenía uno, lo reemplaza
         /// </summary>
-        [HttpPost("{idCompra:int}/analisis")]
+        [HttpPost("insumo/{idCompraInsumo:int}/analisis")]
         [Consumes("multipart/form-data")]
         [RequestSizeLimit(20 * 1024 * 1024)]
-        public async Task<IActionResult> SubirAnalisis(int idCompra, IFormFile? archivo, CancellationToken ct)
+        public async Task<IActionResult> SubirAnalisis(int idCompraInsumo, IFormFile? archivo, CancellationToken ct)
         {
             if (archivo == null || archivo.Length == 0)
                 return BadRequest(new { message = "Debe enviar un archivo PDF." });
@@ -81,26 +81,26 @@ namespace proy_back_Qbd.Controllers
                 return BadRequest(new { message = "El PDF supera el tamaño máximo de 15 MB." });
             if (!await EsPdf(archivo, ct))
                 return BadRequest(new { message = "El archivo no es un PDF." });
-            if (!await _serviceCompraLab.ExisteCompra(idCompra))
-                return NotFound(new { message = "No se encontró la orden de compra." });
+            if (!await _serviceCompraLab.EsInsumoMp(idCompraInsumo))
+                return BadRequest(new { message = "El análisis solo se sube en insumos MP." });
             if (!_almacenamiento.EstaConfigurado)
                 return StatusCode(503, new { message = "El almacenamiento de archivos no está configurado en el servidor." });
 
             await using var contenido = archivo.OpenReadStream();
-            var subido = await _almacenamiento.SubirAsync(contenido, $"analisis/{idCompra}-{Guid.NewGuid():N}.pdf", "application/pdf", ct);
+            var subido = await _almacenamiento.SubirAsync(contenido, $"analisis/{idCompraInsumo}-{Guid.NewGuid():N}.pdf", "application/pdf", ct);
 
             var nombre = Path.GetFileName(archivo.FileName);
             if (nombre.Length > 200) nombre = nombre[..200];
-            return Ok(await _serviceCompraLab.AgregarAnalisis(idCompra, nombre, subido.Url, JwtTokens.UsuarioId(User)));
+            return Ok(await _serviceCompraLab.GuardarAnalisis(idCompraInsumo, nombre, subido.Url, JwtTokens.UsuarioId(User)));
         }
 
         /// <summary>
-        /// Quita un PDF de análisis de la orden de compra
+        /// Quita el PDF de análisis de un insumo
         /// </summary>
-        [HttpDelete("{idCompra:int}/analisis/{idAnalisis:int}")]
-        public async Task<IActionResult> QuitarAnalisis(int idCompra, int idAnalisis)
+        [HttpDelete("insumo/{idCompraInsumo:int}/analisis")]
+        public async Task<IActionResult> QuitarAnalisis(int idCompraInsumo)
         {
-            return await _serviceCompraLab.QuitarAnalisis(idCompra, idAnalisis)
+            return await _serviceCompraLab.QuitarAnalisis(idCompraInsumo)
                 ? NoContent()
                 : NotFound(new { message = "No se encontró el PDF de análisis." });
         }

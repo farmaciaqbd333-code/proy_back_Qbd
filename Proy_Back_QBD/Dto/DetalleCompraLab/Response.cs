@@ -91,6 +91,8 @@ public class CompraLabDetInsumosRes
     public decimal? Densidad { get; set; }
     public string? DescripcionFactura { get; set; }
     public string? Fabricante { get; set; }
+    /// <summary>PDF de análisis; null si no se subió.</summary>
+    public AnalisisRes? Analisis { get; set; }
     public string? CondicionAlmacenamiento { get; set; }
 }
 public class CompraLabDetEmpRes
@@ -117,8 +119,8 @@ public class EtiquetaCompra
     public required string Familia { get; set; }
     public decimal? Tara { get; set; }
 }
-/// <summary>PDF de análisis de una orden de compra.</summary>
-public record AnalisisRes(int Id, string Nombre, string Url);
+/// <summary>PDF de análisis de un insumo comprado.</summary>
+public record AnalisisRes(string Nombre, string Url);
 public class LabListaRes
 {
     public int Id { get; set; }
@@ -135,8 +137,6 @@ public class LabListaRes
     public required string Ruc { get; set; }
     public required string NumProvedor { get; set; }
     public required string Usuario { get; set; }
-    /// <summary>PDF de análisis de la orden: vacío o uno solo, el último subido.</summary>
-    public List<AnalisisRes> Analisis { get; set; } = new();
     public DateTime? FechaLab { get; set; }
     public string? DirectorTecnico { get; set; }
     public string? EncargadoSede { get; set; }

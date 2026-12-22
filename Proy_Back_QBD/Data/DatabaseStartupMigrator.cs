@@ -128,7 +128,7 @@ namespace Proy_back_QBD.Data
                 }
                 try
                 {
-                    // PDF de análisis (certificados) de cada orden de compra (se usa uno por orden: el último)
+                    // PDF de análisis (certificado) de cada insumo MP comprado: uno por insumo
                     db.Database.ExecuteSqlRaw(@"
                         CREATE TABLE IF NOT EXISTS compra_analisis (
                             id SERIAL PRIMARY KEY,
@@ -138,7 +138,9 @@ namespace Proy_back_QBD.Data
                             id_creador INT NULL,
                             fecha_creacion TIMESTAMPTZ NOT NULL DEFAULT now()
                         );
-                        CREATE INDEX IF NOT EXISTS ix_compra_analisis_id_compra ON compra_analisis (id_compra);");
+                        CREATE INDEX IF NOT EXISTS ix_compra_analisis_id_compra ON compra_analisis (id_compra);
+                        ALTER TABLE compra_analisis ADD COLUMN IF NOT EXISTS id_compra_insumo INT NULL;
+                        CREATE UNIQUE INDEX IF NOT EXISTS ux_compra_analisis_id_compra_insumo ON compra_analisis (id_compra_insumo);");
                     Console.WriteLine("--> Base de datos: tabla compra_analisis verificada/creada.");
                 }
                 catch (Exception exAnalisis)
