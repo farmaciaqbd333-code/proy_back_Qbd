@@ -3,7 +3,7 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace proy_back_Qbd.Models
 {
-    /// <summary>PDF de análisis (certificado) de una orden de compra. Una orden puede tener varios.</summary>
+    /// <summary>PDF de análisis (certificado) de una orden de compra. Cada orden usa uno solo: el último subido.</summary>
     [Table("compra_analisis")]
     public class CompraAnalisis
     {

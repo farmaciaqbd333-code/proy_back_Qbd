@@ -452,6 +452,8 @@ namespace proy_back_Qbd.Services
                 IdCreador = idUsuario > 0 ? idUsuario : null,
                 FechaCreacion = DateTime.UtcNow,
             };
+            // Un solo PDF por orden: el nuevo reemplaza al anterior (el archivo viejo queda en el almacenamiento)
+            _context.ComprasAnalisis.RemoveRange(await _context.ComprasAnalisis.Where(a => a.IdCompra == idCompra).ToListAsync());
             _context.ComprasAnalisis.Add(analisis);
             await _context.SaveChangesAsync();
             return new AnalisisRes(analisis.Id, analisis.Nombre, analisis.Url);
@@ -459,10 +461,10 @@ namespace proy_back_Qbd.Services
 
         public async Task<bool> QuitarAnalisis(int idCompra, int idAnalisis)
         {
-            var analisis = await _context.ComprasAnalisis.FirstOrDefaultAsync(a => a.Id == idAnalisis && a.IdCompra == idCompra);
-            if (analisis == null) return false;
+            var analisis = await _context.ComprasAnalisis.Where(a => a.IdCompra == idCompra).ToListAsync();
+            if (!analisis.Any(a => a.Id == idAnalisis)) return false;
             // El archivo queda en el almacenamiento por si hay que recuperarlo
-            _context.ComprasAnalisis.Remove(analisis);
+            _context.ComprasAnalisis.RemoveRange(analisis);
             await _context.SaveChangesAsync();
             return true;
         }
@@ -509,7 +511,7 @@ namespace proy_back_Qbd.Services
                 .ToLookup(a => a.IdCompra, a => new AnalisisRes(a.Id, a.Nombre, a.Url));
             foreach (var orden in ordenesEnviadasRes)
             {
-                orden.Analisis = analisis[orden.Id].ToList();
+                orden.Analisis = analisis[orden.Id].TakeLast(1).ToList();
             }
 
             return ordenesEnviadasRes;

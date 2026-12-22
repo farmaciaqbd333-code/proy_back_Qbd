@@ -52,27 +52,32 @@ public class AnalisisYTiposTests
         };
 
     [Fact]
-    public async Task Analisis_SeSubenVarios_SalenEnSuOrden_YSePuedenQuitar()
+    public async Task Analisis_SubirOtroReemplazaAlAnterior_YSePuedeQuitar()
     {
         using var ctx = Contexto();
         ctx.Usuarios.Add(new Usuario { Id = 1, Codigo = "ADMIN", Contrasena = "x" });
         ctx.Set<Proveedor>().Add(new Proveedor { Id = 1, NumeroProv = "20", Datos = "QUIMICA", IdCreador = 1 });
         ctx.Compras.AddRange(Orden(1, 15), Orden(2, 15));
+        // La orden 2 quedó con dos PDF de cuando se permitían varios: vale el último
+        ctx.ComprasAnalisis.AddRange(
+            new CompraAnalisis { IdCompra = 2, Nombre = "viejo.pdf", Url = "u1" },
+            new CompraAnalisis { IdCompra = 2, Nombre = "ultimo.pdf", Url = "u2" });
         await ctx.SaveChangesAsync();
         var c = Controlador(ctx, new AlmacenFalso());
+        var servicio = new CompraLaboratorioService(ctx, null!);
+        async Task<List<AnalisisRes>> De(int id) => (await servicio.Listar(["LABORATORIO"], 15)).Single(o => o.Id == id).Analisis;
 
         Assert.IsType<OkObjectResult>(await c.SubirAnalisis(1, Archivo("%PDF-1.4 a", "urea.pdf"), default));
         Assert.IsType<OkObjectResult>(await c.SubirAnalisis(1, Archivo("%PDF-1.7 b", "zinc.pdf"), default));
+        Assert.Equal("zinc.pdf", (await De(1)).Single().Nombre);
+        Assert.Equal(1, ctx.ComprasAnalisis.Count(a => a.IdCompra == 1));
 
-        var servicio = new CompraLaboratorioService(ctx, null!);
-        var lista = await servicio.Listar(["LABORATORIO"], 15);
-        var orden = lista.Single(o => o.Id == 1);
-        Assert.Equal(new[] { "urea.pdf", "zinc.pdf" }, orden.Analisis.Select(a => a.Nombre));
-        Assert.Empty(lista.Single(o => o.Id == 2).Analisis);
-
-        Assert.IsType<NotFoundObjectResult>(await c.QuitarAnalisis(2, orden.Analisis[0].Id)); // es de otra orden
-        Assert.IsType<NoContentResult>(await c.QuitarAnalisis(1, orden.Analisis[0].Id));
-        Assert.Equal("zinc.pdf", (await servicio.Listar(["LABORATORIO"], 15)).Single(o => o.Id == 1).Analisis.Single().Nombre);
+        var ultimo = (await De(2)).Single();
+        Assert.Equal("ultimo.pdf", ultimo.Nombre);
+        Assert.IsType<NotFoundObjectResult>(await c.QuitarAnalisis(1, ultimo.Id)); // es de otra orden
+        Assert.IsType<NoContentResult>(await c.QuitarAnalisis(2, ultimo.Id));
+        Assert.Empty(await De(2)); // no reaparece el viejo
+        Assert.Single(await De(1));
     }
 
     [Fact]

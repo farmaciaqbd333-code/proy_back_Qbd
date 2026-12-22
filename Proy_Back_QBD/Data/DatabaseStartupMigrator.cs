@@ -128,7 +128,7 @@ namespace Proy_back_QBD.Data
                 }
                 try
                 {
-                    // PDF de análisis (certificados) de cada orden de compra: una orden puede tener varios
+                    // PDF de análisis (certificados) de cada orden de compra (se usa uno por orden: el último)
                     db.Database.ExecuteSqlRaw(@"
                         CREATE TABLE IF NOT EXISTS compra_analisis (
                             id SERIAL PRIMARY KEY,

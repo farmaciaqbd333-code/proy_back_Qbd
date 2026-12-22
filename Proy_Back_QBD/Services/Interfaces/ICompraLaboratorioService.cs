@@ -15,6 +15,7 @@ namespace proy_back_Qbd.Services.Interfaces
         Task UpdateDetalleLab(int idCompra, ActualizarDetCompraLabReq request);
         /// <summary>true si la orden de compra existe.</summary>
         Task<bool> ExisteCompra(int idCompra);
+        /// <summary>Guarda el PDF de la orden; si ya tenía uno, lo reemplaza.</summary>
         Task<AnalisisRes> AgregarAnalisis(int idCompra, string nombre, string url, int idUsuario);
         /// <summary>Quita el PDF de la orden. false si no existe.</summary>
         Task<bool> QuitarAnalisis(int idCompra, int idAnalisis);
