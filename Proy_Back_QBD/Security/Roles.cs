@@ -12,6 +12,8 @@ namespace Proy_back_QBD.Security
         public const int Formulador = 4;
         public const int Supervisor = 8;
         public const int S1 = 9;
+        /// <summary>Asistente del Director Técnico: entra a los mismos módulos que él, sin gestionar usuarios.</summary>
+        public const int AsistenteDT = 10;
 
         /// <summary>
         /// Para [Authorize(Roles = ...)]: Admin, Supervisor y S1.

@@ -128,6 +128,38 @@ namespace Proy_back_QBD.Data
                 }
                 try
                 {
+                    // PDF de análisis (certificados) de cada orden de compra: una orden puede tener varios
+                    db.Database.ExecuteSqlRaw(@"
+                        CREATE TABLE IF NOT EXISTS compra_analisis (
+                            id SERIAL PRIMARY KEY,
+                            id_compra INT NOT NULL REFERENCES compra(id) ON DELETE CASCADE,
+                            nombre TEXT NOT NULL,
+                            url TEXT NOT NULL,
+                            id_creador INT NULL,
+                            fecha_creacion TIMESTAMPTZ NOT NULL DEFAULT now()
+                        );
+                        CREATE INDEX IF NOT EXISTS ix_compra_analisis_id_compra ON compra_analisis (id_compra);");
+                    Console.WriteLine("--> Base de datos: tabla compra_analisis verificada/creada.");
+                }
+                catch (Exception exAnalisis)
+                {
+                    Console.WriteLine($"DB Auto-migration error (compra_analisis): {exAnalisis.Message}");
+                }
+                try
+                {
+                    // Tipo de usuario Asistente DT (Roles.AsistenteDT). Si ya existe no se toca: se le puede cambiar el nombre.
+                    db.Database.ExecuteSqlRaw(@"
+                        INSERT INTO tipos_usuario (id, nombre, fecha_creacion, fecha_modificacion)
+                        OVERRIDING SYSTEM VALUE
+                        VALUES (10, 'Asistente DT', now(), now())
+                        ON CONFLICT (id) DO NOTHING;");
+                }
+                catch (Exception exAsistente)
+                {
+                    Console.WriteLine($"DB Auto-migration error (tipos_usuario Asistente DT): {exAsistente.Message}");
+                }
+                try
+                {
                     // Reparto de cada insumo de fórmula magistral por registro de lote
                     db.Database.ExecuteSqlRaw(@"ALTER TABLE IF EXISTS ""formulasCC"" ADD COLUMN IF NOT EXISTS registros_lote text;");
                     Console.WriteLine("--> Base de datos: columna formulasCC.registros_lote verificada/creada.");

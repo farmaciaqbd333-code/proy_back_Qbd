@@ -35,6 +35,12 @@ namespace Proy_back_QBD.Dto.Response
         public string? Codigo { get; set; }
         public string? NombreCompleto { get; set; }
     }
+    /// <summary>Tipo de usuario para los formularios de Control de Usuarios.</summary>
+    public class TipoUsuarioRes
+    {
+        public int Id { get; set; }
+        public string Nombre { get; set; } = "";
+    }
     public class UsuarioListaRes
     {
         public int? Id { get; set; }

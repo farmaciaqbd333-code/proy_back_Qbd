@@ -440,6 +440,33 @@ namespace proy_back_Qbd.Services
 
             return response;
         }
+        public Task<bool> ExisteCompra(int idCompra) => _context.Compras.AnyAsync(c => c.Id == idCompra);
+
+        public async Task<AnalisisRes> AgregarAnalisis(int idCompra, string nombre, string url, int idUsuario)
+        {
+            var analisis = new CompraAnalisis
+            {
+                IdCompra = idCompra,
+                Nombre = nombre,
+                Url = url,
+                IdCreador = idUsuario > 0 ? idUsuario : null,
+                FechaCreacion = DateTime.UtcNow,
+            };
+            _context.ComprasAnalisis.Add(analisis);
+            await _context.SaveChangesAsync();
+            return new AnalisisRes(analisis.Id, analisis.Nombre, analisis.Url);
+        }
+
+        public async Task<bool> QuitarAnalisis(int idCompra, int idAnalisis)
+        {
+            var analisis = await _context.ComprasAnalisis.FirstOrDefaultAsync(a => a.Id == idAnalisis && a.IdCompra == idCompra);
+            if (analisis == null) return false;
+            // El archivo queda en el almacenamiento por si hay que recuperarlo
+            _context.ComprasAnalisis.Remove(analisis);
+            await _context.SaveChangesAsync();
+            return true;
+        }
+
         public async Task<List<LabListaRes>> Listar(string[] cadena, int idSede)
         {
             // Cada sede, incluida Central, ve solo sus órdenes (0 equivale a Central)
@@ -474,6 +501,16 @@ namespace proy_back_Qbd.Services
             .ToListAsync();
 
             if (ordenesEnviadasRes.Count() == 0) return new List<LabListaRes>();
+
+            var analisis = (await _context.ComprasAnalisis.AsNoTracking()
+                    .Where(a => query.Any(c => c.Id == a.IdCompra))
+                    .OrderBy(a => a.Id)
+                    .ToListAsync())
+                .ToLookup(a => a.IdCompra, a => new AnalisisRes(a.Id, a.Nombre, a.Url));
+            foreach (var orden in ordenesEnviadasRes)
+            {
+                orden.Analisis = analisis[orden.Id].ToList();
+            }
 
             return ordenesEnviadasRes;
         }

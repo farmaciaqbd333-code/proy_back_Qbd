@@ -185,6 +185,15 @@ namespace Proy_back_QBD.Services
                 .ToListAsync();
         }
 
+        public async Task<List<TipoUsuarioRes>> ListarTipos()
+        {
+            return await _context.TiposUsuario
+                .Where(t => t.Id != null && t.Id != Roles.Admin)
+                .OrderBy(t => t.Id)
+                .Select(t => new TipoUsuarioRes { Id = t.Id!.Value, Nombre = t.Nombre ?? "" })
+                .ToListAsync();
+        }
+
         public async Task<string?> BloqueoDeIngreso(int usuarioId, DateTime ahoraLima)
         {
             var u = await _context.Usuarios

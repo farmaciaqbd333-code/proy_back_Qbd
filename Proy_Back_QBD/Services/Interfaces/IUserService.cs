@@ -15,6 +15,8 @@ namespace Proy_back_QBD.Services
         Task<Usuario?> Actualizar(int id, UsuarioUpdateReq request);
         Task<List<UsuarioListaRes>?> Listar();
         Task<List<UsuarioParaMarcarRes>> ListarParaMarcar(int sedeId);
+        /// <summary>Tipos de usuario asignables, de la tabla tipos_usuario (sin Admin).</summary>
+        Task<List<TipoUsuarioRes>> ListarTipos();
         Task<List<AutorizadoEla>?> Lista2(int sedeId);
         Task<UsuarioByIdRes?> ObtenerById(int id);
         Task<Usuario?> CambiarEstado(int id, bool estado);

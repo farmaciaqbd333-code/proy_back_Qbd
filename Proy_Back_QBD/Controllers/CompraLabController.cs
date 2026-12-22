@@ -8,17 +8,23 @@ using Microsoft.Extensions.Logging;
 using proy_back_Qbd.Models;
 using proy_back_Qbd.Models.DetalleCompraLab;
 using proy_back_Qbd.Services.Interfaces;
+using Proy_back_QBD.Integraciones;
+using Proy_back_QBD.Security;
 
 namespace proy_back_Qbd.Controllers
 {
     [Route("api/[controller]")]
     public class CompraLabController : Controller
     {
-        private readonly ICompraLaboratorioService _serviceCompraLab;
+        private const long MaxBytesAnalisis = 15 * 1024 * 1024; // 15 MB
 
-        public CompraLabController(ICompraLaboratorioService serviceCompraLab)
+        private readonly ICompraLaboratorioService _serviceCompraLab;
+        private readonly IAlmacenamientoArchivos _almacenamiento;
+
+        public CompraLabController(ICompraLaboratorioService serviceCompraLab, IAlmacenamientoArchivos almacenamiento)
         {
             _serviceCompraLab = serviceCompraLab;
+            _almacenamiento = almacenamiento;
         }
 
         /// <summary>
@@ -59,6 +65,53 @@ namespace proy_back_Qbd.Controllers
         {
             await _serviceCompraLab.UpdateDetalleLab(idCompra, request);
             return Ok("Actualización correcta");
+        }
+
+        /// <summary>
+        /// Sube un PDF de análisis y lo guarda en la orden de compra
+        /// </summary>
+        [HttpPost("{idCompra:int}/analisis")]
+        [Consumes("multipart/form-data")]
+        [RequestSizeLimit(20 * 1024 * 1024)]
+        public async Task<IActionResult> SubirAnalisis(int idCompra, IFormFile? archivo, CancellationToken ct)
+        {
+            if (archivo == null || archivo.Length == 0)
+                return BadRequest(new { message = "Debe enviar un archivo PDF." });
+            if (archivo.Length > MaxBytesAnalisis)
+                return BadRequest(new { message = "El PDF supera el tamaño máximo de 15 MB." });
+            if (!await EsPdf(archivo, ct))
+                return BadRequest(new { message = "El archivo no es un PDF." });
+            if (!await _serviceCompraLab.ExisteCompra(idCompra))
+                return NotFound(new { message = "No se encontró la orden de compra." });
+            if (!_almacenamiento.EstaConfigurado)
+                return StatusCode(503, new { message = "El almacenamiento de archivos no está configurado en el servidor." });
+
+            await using var contenido = archivo.OpenReadStream();
+            var subido = await _almacenamiento.SubirAsync(contenido, $"analisis/{idCompra}-{Guid.NewGuid():N}.pdf", "application/pdf", ct);
+
+            var nombre = Path.GetFileName(archivo.FileName);
+            if (nombre.Length > 200) nombre = nombre[..200];
+            return Ok(await _serviceCompraLab.AgregarAnalisis(idCompra, nombre, subido.Url, JwtTokens.UsuarioId(User)));
+        }
+
+        /// <summary>
+        /// Quita un PDF de análisis de la orden de compra
+        /// </summary>
+        [HttpDelete("{idCompra:int}/analisis/{idAnalisis:int}")]
+        public async Task<IActionResult> QuitarAnalisis(int idCompra, int idAnalisis)
+        {
+            return await _serviceCompraLab.QuitarAnalisis(idCompra, idAnalisis)
+                ? NoContent()
+                : NotFound(new { message = "No se encontró el PDF de análisis." });
+        }
+
+        /// <summary>Todo PDF tiene la marca %PDF- al inicio (se admiten unos bytes antes).</summary>
+        private static async Task<bool> EsPdf(IFormFile archivo, CancellationToken ct)
+        {
+            var inicio = new byte[1024];
+            await using var stream = archivo.OpenReadStream();
+            int leidos = await stream.ReadAtLeastAsync(inicio, inicio.Length, throwOnEndOfStream: false, ct);
+            return inicio.AsSpan(0, leidos).IndexOf("%PDF-"u8) >= 0;
         }
 
         /// <summary>

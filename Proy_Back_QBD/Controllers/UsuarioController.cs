@@ -134,6 +134,14 @@ public class UsuarioController : ControllerBase
         return Ok(await _userService.ListarParaMarcar(JwtTokens.Sede(User)));
     }
 
+    /// <summary>Tipos de usuario que se pueden asignar (tabla tipos_usuario, sin Admin).</summary>
+    [HttpGet("tipos")]
+    [SwaggerResponse(200, "Operación exitosa", typeof(List<TipoUsuarioRes>))]
+    public async Task<IActionResult> ObtenerTipos()
+    {
+        return Ok(await _userService.ListarTipos());
+    }
+
     /// <summary>Datos de un usuario: el propio usuario o quien gestiona usuarios.</summary>
     [HttpGet("{id}")]
     [SwaggerResponse(200, "Operación exitosa", typeof(UsuarioByIdRes))]
