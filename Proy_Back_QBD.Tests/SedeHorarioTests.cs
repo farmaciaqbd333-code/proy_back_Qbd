@@ -75,6 +75,25 @@ public class SedeHorarioTests
     }
 
     [Fact]
+    public async Task Web_MuestraLasSedesReales_SinPruebasNiDatosInternos()
+    {
+        using var ctx = Memoria();
+        ctx.Sedes.AddRange(
+            new Sede { Id = 1, Nombre = "LIMA", Direccion = "SURCO", Telefono = "Sin teléfono" },
+            new Sede { Id = 12, Nombre = "SICUANI ", Telefono = "984369646", HorarioJson = SedeHorario.AJson(Semana()) },
+            new Sede { Id = 13, Nombre = "Prueba" },
+            new Sede { Id = 14, Nombre = "string" });
+        await ctx.SaveChangesAsync();
+
+        var sedes = await SedesWebController.Publicas(ctx);
+        Assert.Equal(new[] { "LIMA", "SICUANI" }, sedes.Select(s => s.Nombre));
+        Assert.Null(sedes[0].Telefono);
+        Assert.Empty(sedes[0].Horario);
+        Assert.Equal("984369646", sedes[1].Telefono);
+        Assert.Equal(new[] { "Lunes a sábado: 09:00 a 19:00", "Domingo: cerrado" }, sedes[1].Horario);
+    }
+
+    [Fact]
     public void DiaSinCierre_EsRechazado()
     {
         var dias = Semana();

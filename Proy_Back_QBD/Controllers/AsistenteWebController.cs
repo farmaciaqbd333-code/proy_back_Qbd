@@ -62,11 +62,10 @@ public class AsistenteWebController : ControllerBase
 
         try
         {
-            var sedes = await _context.Sedes.AsNoTracking().OrderBy(s => s.Id)
-                .Select(s => new { s.Nombre, s.Direccion, s.Telefono }).ToListAsync(ct);
+            var sedes = await SedesWebController.Publicas(_context, ct);
             var texto = new StringBuilder(Instrucciones);
             foreach (var s in sedes)
-                texto.Append($"\n- {s.Nombre?.Trim()}: dirección {Dato(s.Direccion)}; teléfono {Dato(s.Telefono)}.");
+                texto.Append($"\n- {s.Nombre}: dirección {Dato(s.Direccion)}; teléfono {Dato(s.Telefono)}; horario {Dato(string.Join(", ", s.Horario))}.");
 
             mensajes.Insert(0, new MensajeChat("system", texto.ToString()));
             var res = await _asistente.ChatAsync(mensajes, MaxTokens, 0.2, ct);
