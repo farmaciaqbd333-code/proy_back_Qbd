@@ -31,6 +31,7 @@ namespace Proy_back_QBD.Services
             Sede? req = await _context.Sedes.FirstOrDefaultAsync(foda => foda.Id == id);
             if (req == null) return null;
             _mapper.Map(request, req);
+            if (request.Horario != null) req.HorarioJson = SedeHorario.AJson(request.Horario);
             await _context.SaveChangesAsync();
             return req;
         }
@@ -89,6 +90,7 @@ namespace Proy_back_QBD.Services
                     EncargadoId = encargadoId,
                     EncargadoNombre = encargadoNombre,
                     Telefono = a.Telefono,
+                    Horario = SedeHorario.DesdeJson(a.HorarioJson),
                 };
             }).ToList();
 
@@ -127,6 +129,7 @@ namespace Proy_back_QBD.Services
                 EncargadoId = encargadoId,
                 EncargadoNombre = encargadoNombre,
                 Telefono = a.Telefono,
+                Horario = SedeHorario.DesdeJson(a.HorarioJson),
             };
         }
 

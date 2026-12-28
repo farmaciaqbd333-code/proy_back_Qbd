@@ -13,6 +13,8 @@ namespace Proy_back_QBD.Dto.Response
         public string? EncargadoId { get; set; } // ID del encargado
         public string? EncargadoNombre { get; set; } // Nombre completo del encargado
         public string? Telefono { get; set; }  // Puede ser nulo   
+        /// <summary>Horario de atención por día de la semana; vacío = sin horario cargado.</summary>
+        public List<Proy_back_QBD.Dto.Request.HorarioDiaDto> Horario { get; set; } = new();
     }
     public class GeneralRes
     {

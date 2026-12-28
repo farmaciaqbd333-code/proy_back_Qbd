@@ -34,6 +34,10 @@ namespace Proy_back_QBD.Models
         public string? MsgEnProceso { get; set; }
         [Column("meta")]
         public int? Meta { get; set; }  // Puede ser nulo                        
+        /// <summary>Horario de atención por día de la semana, en JSON (ver SedeHorario). Vacío = sin horario cargado.</summary>
+        [Column("horario")]
+        [JsonIgnore]
+        public string? HorarioJson { get; set; }
         [Column("fecha_creacion")]
         [DatabaseGenerated(DatabaseGeneratedOption.Computed)]
         public DateTime FechaCreacion { get; set; }  // Puede ser nulo               

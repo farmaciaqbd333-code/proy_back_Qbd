@@ -89,6 +89,15 @@ namespace Proy_back_QBD.Data
                 }
                 try
                 {
+                    // Horario de atención de cada sede, por día de la semana (JSON)
+                    db.Database.ExecuteSqlRaw(@"ALTER TABLE IF EXISTS sedes ADD COLUMN IF NOT EXISTS horario text;");
+                }
+                catch (Exception exSedeHorario)
+                {
+                    Console.WriteLine($"DB Auto-migration error (sedes.horario): {exSedeHorario.Message}");
+                }
+                try
+                {
                     // Datos de fórmula en las líneas de cotización (se pasan al convertirla en pedido)
                     db.Database.ExecuteSqlRaw(@"
                         ALTER TABLE IF EXISTS cotizaciones_detalle ADD COLUMN IF NOT EXISTS forma_farmaceutica text;

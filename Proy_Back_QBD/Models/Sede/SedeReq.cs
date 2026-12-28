@@ -1,6 +1,7 @@
 using System;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using Proy_back_QBD.Dto.Request;
 
 namespace Proy_back_QBD.Request
 {
@@ -11,6 +12,8 @@ namespace Proy_back_QBD.Request
         public string? Encargado { get; set; }  // Puede ser nulo                                   
         public string? Telefono { get; set; }  // Puede ser nulo                                   
         public int? CreadorId { get; set; }
+        /// <summary>Horario de atención por día (entrada = apertura, salida = cierre, almuerzo/regreso = pausa).</summary>
+        public List<HorarioDiaDto>? Horario { get; set; }
     }
     public class SedeUpdateReq
     {
@@ -25,6 +28,8 @@ namespace Proy_back_QBD.Request
         public string? MsgEnProceso { get; set; }
         public int? Meta { get; set; }  // Puede ser nulo                        
         public int? ModificadorId { get; set; }
+        /// <summary>Horario de atención por día. null = no se cambia; lista vacía = se quita.</summary>
+        public List<HorarioDiaDto>? Horario { get; set; }
     }
     public class GeneralReq
     {
