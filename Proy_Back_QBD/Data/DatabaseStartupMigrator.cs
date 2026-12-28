@@ -440,7 +440,7 @@ namespace Proy_back_QBD.Data
                     // App de médicos: acceso (CMP + contraseña BCrypt), favoritos y pedidos. Solo estructura, idempotente.
                     // Cada sentencia va sola: si una falla (p. ej. un índice) las demás tablas igual se crean.
                     int errores = 0;
-                    foreach (var sentencia in SentenciasSql(LeerSqlEmbebido("app_medico.sql")))
+                    foreach (var sentencia in SentenciasSql(LeerSqlEmbebido("app_medico.sql")).Concat(SentenciasSql(LeerSqlEmbebido("clinica.sql"))))
                     {
                         try
                         {
@@ -454,7 +454,7 @@ namespace Proy_back_QBD.Data
                         }
                     }
                     Console.WriteLine(errores == 0
-                        ? "--> Base de datos: tablas de la app de médicos verificadas/creadas."
+                        ? "--> Base de datos: tablas de la app de médicos y de Clínica verificadas/creadas."
                         : $"--> Base de datos: app de médicos con {errores} sentencia(s) con error (ver arriba).");
                 }
                 catch (Exception exApp)

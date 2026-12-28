@@ -144,6 +144,9 @@ namespace Proy_back_QBD.Dto.AppMedico
         public int ProductoId { get; set; }
         public int Cantidad { get; set; }
         public string? Observacion { get; set; }
+        /// <summary>Fórmula escrita en una receta de Clínica (sin producto de la lista, precio por cotizar). Solo la pone el servidor.</summary>
+        [System.Text.Json.Serialization.JsonIgnore]
+        public string? FormulaManual { get; set; }
     }
 
     public class PedidoMedicoCreateReq

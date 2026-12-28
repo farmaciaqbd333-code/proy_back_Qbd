@@ -1,0 +1,262 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
+using proy_back_Qbd.Exceptions;
+using Proy_back_QBD.Dto.Clinica;
+using Proy_back_QBD.Integraciones;
+using Proy_back_QBD.Models.Clinica;
+using Proy_back_QBD.Security;
+using Proy_back_QBD.Services.AppMedico;
+using Proy_back_QBD.Services.Clinica;
+
+namespace Proy_back_QBD.Controllers
+{
+    /// <summary>Lo que se puede hacer sin sesión: ver médicos y horas, registrarse e ingresar.</summary>
+    [ApiController, Route("api/clinica"), AllowAnonymous]
+    public class ClinicaPublicoController : ControllerBase
+    {
+        private readonly ClinicaCuentas _cuentas;
+        private readonly ClinicaCitas _citas;
+        private readonly ILimiteConsultas _limite;
+
+        public ClinicaPublicoController(ClinicaCuentas cuentas, ClinicaCitas citas, ILimiteConsultas limite) => (_cuentas, _citas, _limite) = (cuentas, citas, limite);
+
+        // Detrás del proxy la IP es compartida: el ingreso se limita por documento
+        private void Limitar(string accion, string? clave = null)
+        {
+            if (!_limite.Permitir($"clinica-{accion}:{clave ?? HttpContext.Connection.RemoteIpAddress?.ToString()}"))
+                throw new BadRequestException("Hay muchos intentos en este momento. Espera un minuto.");
+        }
+
+        [HttpGet("medicos")]
+        public async Task<IActionResult> Medicos() => Ok(await _citas.MedicosPublicos());
+
+        /// <summary>Horas libres. Sin cmp: consulta general (todas las de los médicos disponibles).</summary>
+        [HttpGet("horas")]
+        public async Task<IActionResult> Horas([FromQuery] string? cmp, [FromQuery] int? sedeId, [FromQuery] DateOnly? desde, [FromQuery] int dias = 14) =>
+            Ok(await _citas.Horas(cmp, sedeId, desde, dias, soloPublicos: true));
+
+        [HttpPost("paciente/registro")]
+        public async Task<IActionResult> Registro([FromBody] PacienteRegistroReq req) { Limitar("registro"); return Ok(await _cuentas.Registrar(req)); }
+
+        [HttpPost("paciente/login")]
+        public async Task<IActionResult> LoginPaciente([FromBody] ClinicaLoginReq req) { Limitar("login", req.Documento); return Ok(await _cuentas.LoginPaciente(req)); }
+
+        [HttpPost("asistente/login")]
+        public async Task<IActionResult> LoginAsistente([FromBody] ClinicaLoginReq req) { Limitar("login", req.Documento); return Ok(await _cuentas.LoginAsistente(req)); }
+    }
+
+    /// <summary>Paciente con sesión: sus citas y su historia.</summary>
+    [ApiController, Route("api/clinica/paciente"), Authorize(Policy = ClinicaTokens.PoliticaPaciente)]
+    public class ClinicaPacienteController : ControllerBase
+    {
+        private readonly ClinicaCuentas _cuentas;
+        private readonly ClinicaCitas _citas;
+        private readonly ClinicaHistorias _historias;
+
+        public ClinicaPacienteController(ClinicaCuentas cuentas, ClinicaCitas citas, ClinicaHistorias historias) => (_cuentas, _citas, _historias) = (cuentas, citas, historias);
+
+        private Task<ClinicaPaciente> Yo() => _cuentas.SesionPaciente(ClinicaTokens.Id(User, ClinicaTokens.TipoPaciente), AppMedicoTokens.Version(User));
+
+        [HttpGet("perfil")]
+        public async Task<IActionResult> Perfil() => Ok(ClinicaCuentas.Perfil(await Yo()));
+
+        [HttpPut("perfil")]
+        public async Task<IActionResult> Editar([FromBody] PacienteEditarReq req) => Ok(await _cuentas.EditarPaciente(await Yo(), req));
+
+        [HttpPost("contrasena")]
+        public async Task<IActionResult> Contrasena([FromBody] ClinicaClaveReq req) => Ok(await _cuentas.CambiarClavePaciente(await Yo(), req));
+
+        [HttpGet("citas")]
+        public async Task<IActionResult> Citas() => Ok(await _citas.CitasDe(await Yo()));
+
+        [HttpPost("citas")]
+        public async Task<IActionResult> Reservar([FromBody] CitaCrearReq req) => Ok(await _citas.Reservar(await Yo(), req));
+
+        [HttpPost("citas/{id:int}/cancelar")]
+        public async Task<IActionResult> Cancelar(int id) => Ok(await _citas.CancelarPropia(await Yo(), id));
+
+        [HttpGet("historia")]
+        public async Task<IActionResult> Historia() => Ok(await _historias.HistoriaPropia(await Yo()));
+    }
+
+    /// <summary>Médico (con su token del portal) y asistente. Lo clínico lo exige el servicio: solo el médico.</summary>
+    [ApiController, Route("api/clinica/profesional"), Authorize(Policy = ClinicaTokens.PoliticaProfesional)]
+    public class ClinicaProfesionalController : ControllerBase, IAsyncActionFilter
+    {
+        private readonly ClinicaCuentas _cuentas;
+        private readonly ClinicaCitas _citas;
+        private readonly ClinicaHistorias _historias;
+        private readonly ILimiteConsultas _limite;
+        private Profesional _yo = null!;
+
+        public ClinicaProfesionalController(ClinicaCuentas cuentas, ClinicaCitas citas, ClinicaHistorias historias, ILimiteConsultas limite) =>
+            (_cuentas, _citas, _historias, _limite) = (cuentas, citas, historias, limite);
+
+        private int AsistenteId => ClinicaTokens.Id(User, ClinicaTokens.TipoAsistente);
+        private SesionMedico Sesion => new(AppMedicoTokens.AccesoId(User), AppMedicoTokens.Version(User));
+
+        /// <summary>Resuelve quién es antes de cada acción (y corta si la sesión ya no vale).</summary>
+        [NonAction]
+        public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
+        {
+            if (AsistenteId > 0)
+            {
+                var a = await _cuentas.SesionAsistente(AsistenteId, AppMedicoTokens.Version(User));
+                _yo = new Profesional(a.Cmp, true, a.Id);
+            }
+            else _yo = await _cuentas.SesionMedico(Sesion.AccesoId, Sesion.Version);
+            await next();
+        }
+
+        private string MiCmpComoMedico()
+        {
+            if (_yo.EsAsistente) throw new BadRequestException("Solo el médico administra a sus asistentes.");
+            return _yo.Cmp;
+        }
+
+        // ----- Asistente -----
+        private Task<ClinicaAsistente> Asistente() => _cuentas.SesionAsistente(AsistenteId, AppMedicoTokens.Version(User));
+
+        [HttpGet("asistente")]
+        public async Task<IActionResult> PerfilAsistente() => Ok(await _cuentas.Perfil(await Asistente()));
+
+        [HttpPost("asistente/contrasena")]
+        public async Task<IActionResult> ContrasenaAsistente([FromBody] ClinicaClaveReq req) => Ok(await _cuentas.CambiarClaveAsistente(await Asistente(), req));
+
+        // ----- Agenda y citas -----
+        [HttpGet("agenda")]
+        public async Task<IActionResult> Agenda() => Ok(await _citas.Agenda(_yo.Cmp));
+
+        [HttpPut("agenda")]
+        public async Task<IActionResult> GuardarAgenda([FromBody] AgendaDto req) => Ok(await _citas.GuardarAgenda(_yo.Cmp, req));
+
+        [HttpGet("horas")]
+        public async Task<IActionResult> Horas([FromQuery] DateOnly? desde, [FromQuery] int dias = 14) =>
+            Ok(await _citas.Horas(_yo.Cmp, null, desde, dias, soloPublicos: false));
+
+        [HttpGet("citas")]
+        public async Task<IActionResult> Citas([FromQuery] DateOnly? desde, [FromQuery] DateOnly? hasta) => Ok(await _citas.Citas(_yo.Cmp, desde, hasta));
+
+        [HttpPost("citas")]
+        public async Task<IActionResult> Reservar([FromBody] CitaPacienteReq req)
+        {
+            req.Cmp = _yo.Cmp;
+            return Ok(await _citas.ReservarPara(req, OrigenesCita.Medico));
+        }
+
+        [HttpPatch("citas/{id:int}")]
+        public async Task<IActionResult> Estado(int id, [FromBody] CitaEstadoReq req) => Ok(await _citas.CambiarEstado(id, _yo.Cmp, req));
+
+        // ----- Pacientes -----
+        [HttpGet("pacientes")]
+        public async Task<IActionResult> Pacientes([FromQuery] string? texto) => Ok(await _cuentas.Pacientes(texto, _yo.Cmp));
+
+        [HttpPost("pacientes/documento")]
+        public async Task<IActionResult> PorDocumento([FromBody] ClinicaLoginReq req)
+        {
+            if (!_limite.Permitir($"clinica-doc:{_yo.EsAsistente}:{_yo.CuentaId}")) throw new BadRequestException("Demasiadas búsquedas. Espera un minuto.");
+            return Ok(new { nombre = await _citas.NombrePorDocumento(req.Documento) });
+        }
+
+        [HttpPost("pacientes/{id:int}/verificar")]
+        public async Task<IActionResult> Verificar(int id) => Ok(await _cuentas.Verificar(id, _yo.Cmp));
+
+        // ----- Historia y recetas (solo médico) -----
+        [HttpGet("pacientes/{id:int}/historia")]
+        public async Task<IActionResult> Historia(int id) => Ok(await _historias.Historia(_yo, id));
+
+        [HttpPut("pacientes/{id:int}/antecedentes")]
+        public async Task<IActionResult> Antecedentes(int id, [FromBody] AntecedentesReq req) { await _historias.GuardarAntecedentes(_yo, id, req); return Ok(await _historias.Historia(_yo, id)); }
+
+        [HttpPost("atenciones")]
+        public async Task<IActionResult> Atender([FromBody] AtencionReq req) => Ok(new { id = await _historias.Atender(_yo, req) });
+
+        [HttpPut("atenciones/{id:int}")]
+        public async Task<IActionResult> EditarAtencion(int id, [FromBody] AtencionReq req) { await _historias.EditarAtencion(_yo, id, req); return Ok(new { id }); }
+
+        [HttpPost("recetas")]
+        public async Task<IActionResult> Recetar([FromBody] RecetaReq req) => Ok(await _historias.Recetar(_yo, Sesion, req));
+
+        [HttpPost("recetas/{id:int}/enviar")]
+        public async Task<IActionResult> Enviar(int id, [FromQuery] int sedeId) => Ok(await _historias.Enviar(_yo, Sesion, id, sedeId));
+
+        [HttpPost("recetas/{id:int}/anular")]
+        public async Task<IActionResult> AnularReceta(int id) => Ok(await _historias.Anular(_yo, id));
+
+        // ----- Asistentes (solo médico) -----
+        [HttpGet("asistentes")]
+        public async Task<IActionResult> Asistentes() => Ok(await _cuentas.Asistentes(MiCmpComoMedico()));
+
+        [HttpPost("asistentes")]
+        public async Task<IActionResult> CrearAsistente([FromBody] AsistenteCrearReq req) => Ok(await _cuentas.CrearAsistente(MiCmpComoMedico(), req));
+
+        [HttpPost("asistentes/{id:int}/contrasena")]
+        public async Task<IActionResult> RestablecerAsistente(int id) => Ok(await _cuentas.RestablecerAsistente(MiCmpComoMedico(), id));
+
+        [HttpPatch("asistentes/{id:int}/activo")]
+        public async Task<IActionResult> ActivarAsistente(int id, [FromQuery] bool valor) => Ok(await _cuentas.ActivarAsistente(MiCmpComoMedico(), id, valor));
+    }
+
+    /// <summary>Equipo QBD (token del sistema). Administra agenda y cuentas; NO ve historias clínicas ni recetas.</summary>
+    [ApiController, Route("api/clinica/admin"), Authorize(Roles = Personal)]
+    public class ClinicaAdminController : ControllerBase
+    {
+        /// <summary>Admin, Director Técnico, Asesor de ventas, Supervisor y S1.</summary>
+        private const string Personal = "1,2,3,8,9";
+
+        private readonly ClinicaCuentas _cuentas;
+        private readonly ClinicaCitas _citas;
+
+        public ClinicaAdminController(ClinicaCuentas cuentas, ClinicaCitas citas) => (_cuentas, _citas) = (cuentas, citas);
+
+        private static string Cmp(string cmp) => AppMedicoReglas.NormalizarCmp(cmp);
+
+        [HttpGet("citas")]
+        public async Task<IActionResult> Citas([FromQuery] DateOnly? desde, [FromQuery] DateOnly? hasta, [FromQuery] int? sedeId, [FromQuery] string? cmp, [FromQuery] string? estado) =>
+            Ok(await _citas.Citas(string.IsNullOrWhiteSpace(cmp) ? null : Cmp(cmp), desde, hasta, sedeId, estado));
+
+        [HttpPost("citas")]
+        public async Task<IActionResult> Reservar([FromBody] CitaPacienteReq req) => Ok(await _citas.ReservarPara(req, OrigenesCita.Qbd));
+
+        [HttpPatch("citas/{id:int}")]
+        public async Task<IActionResult> Estado(int id, [FromBody] CitaEstadoReq req) => Ok(await _citas.CambiarEstado(id, null, req));
+
+        [HttpGet("horas")]
+        public async Task<IActionResult> Horas([FromQuery] string? cmp, [FromQuery] DateOnly? desde, [FromQuery] int dias = 14) =>
+            Ok(await _citas.Horas(cmp, null, desde, dias, soloPublicos: string.IsNullOrWhiteSpace(cmp)));
+
+        [HttpGet("medicos")]
+        public async Task<IActionResult> Medicos() => Ok(await _citas.Medicos());
+
+        [HttpGet("medicos/{cmp}/agenda")]
+        public async Task<IActionResult> Agenda(string cmp) => Ok(await _citas.Agenda(Cmp(cmp)));
+
+        [HttpPut("medicos/{cmp}/agenda"), Authorize(Roles = Roles.GestionUsuarios)]
+        public async Task<IActionResult> GuardarAgenda(string cmp, [FromBody] AgendaDto req) => Ok(await _citas.GuardarAgenda(Cmp(cmp), req));
+
+        [HttpGet("medicos/{cmp}/asistentes")]
+        public async Task<IActionResult> Asistentes(string cmp) => Ok(await _cuentas.Asistentes(Cmp(cmp)));
+
+        [HttpPost("medicos/{cmp}/asistentes"), Authorize(Roles = Roles.GestionUsuarios)]
+        public async Task<IActionResult> CrearAsistente(string cmp, [FromBody] AsistenteCrearReq req) => Ok(await _cuentas.CrearAsistente(Cmp(cmp), req));
+
+        [HttpPost("medicos/{cmp}/asistentes/{id:int}/contrasena"), Authorize(Roles = Roles.GestionUsuarios)]
+        public async Task<IActionResult> RestablecerAsistente(string cmp, int id) => Ok(await _cuentas.RestablecerAsistente(Cmp(cmp), id));
+
+        [HttpPatch("medicos/{cmp}/asistentes/{id:int}/activo"), Authorize(Roles = Roles.GestionUsuarios)]
+        public async Task<IActionResult> ActivarAsistente(string cmp, int id, [FromQuery] bool valor) => Ok(await _cuentas.ActivarAsistente(Cmp(cmp), id, valor));
+
+        [HttpGet("pacientes")]
+        public async Task<IActionResult> Pacientes([FromQuery] string? texto) => Ok(await _cuentas.Pacientes(texto, null));
+
+        [HttpPost("pacientes/{id:int}/verificar")]
+        public async Task<IActionResult> Verificar(int id) => Ok(await _cuentas.Verificar(id, null));
+
+        [HttpPost("pacientes/{id:int}/contrasena"), Authorize(Roles = Roles.GestionUsuarios)]
+        public async Task<IActionResult> RestablecerPaciente(int id) => Ok(await _cuentas.RestablecerPaciente(id));
+
+        [HttpPatch("pacientes/{id:int}/activo"), Authorize(Roles = Roles.GestionUsuarios)]
+        public async Task<IActionResult> ActivarPaciente(int id, [FromQuery] bool valor) => Ok(await _cuentas.ActivarPaciente(id, valor));
+    }
+}

@@ -483,7 +483,7 @@ public class AppMedicoTests
 
     // ===================== Traducción a PostgreSQL =====================
 
-    private sealed class SinBase : Microsoft.EntityFrameworkCore.Diagnostics.DbConnectionInterceptor
+    internal sealed class SinBase : Microsoft.EntityFrameworkCore.Diagnostics.DbConnectionInterceptor
     {
         public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult> ConnectionOpeningAsync(
             System.Data.Common.DbConnection c, Microsoft.EntityFrameworkCore.Diagnostics.ConnectionEventData d,
@@ -495,7 +495,7 @@ public class AppMedicoTests
             => Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult.Suppress();
     }
 
-    private sealed class SinFilas : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    internal sealed class SinFilas : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
     {
         public List<string> Sql { get; } = new();
         public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(

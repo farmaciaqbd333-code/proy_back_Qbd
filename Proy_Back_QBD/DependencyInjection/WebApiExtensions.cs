@@ -81,6 +81,12 @@ namespace Proy_back_QBD.DependencyInjection
                 {
                     options.MapInboundClaims = false;
                     options.TokenValidationParameters = AppMedicoTokens.Validacion(secret);
+                })
+                // Módulo Clínica: pacientes y asistentes de médicos
+                .AddJwtBearer(ClinicaTokens.Esquema, options =>
+                {
+                    options.MapInboundClaims = false;
+                    options.TokenValidationParameters = ClinicaTokens.Validacion(secret);
                 });
 
             services.AddAuthorization(options =>
@@ -92,6 +98,14 @@ namespace Proy_back_QBD.DependencyInjection
                     .AddAuthenticationSchemes(AppMedicoTokens.Esquema)
                     .RequireAuthenticatedUser()
                     .RequireClaim(AppMedicoTokens.ClaimTipo, AppMedicoTokens.TipoMedico));
+                options.AddPolicy(ClinicaTokens.PoliticaPaciente, p => p
+                    .AddAuthenticationSchemes(ClinicaTokens.Esquema)
+                    .RequireAuthenticatedUser()
+                    .RequireClaim(AppMedicoTokens.ClaimTipo, ClinicaTokens.TipoPaciente));
+                options.AddPolicy(ClinicaTokens.PoliticaProfesional, p => p
+                    .AddAuthenticationSchemes(AppMedicoTokens.Esquema, ClinicaTokens.Esquema)
+                    .RequireAuthenticatedUser()
+                    .RequireClaim(AppMedicoTokens.ClaimTipo, AppMedicoTokens.TipoMedico, ClinicaTokens.TipoAsistente));
             });
 
             return services;

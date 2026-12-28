@@ -87,6 +87,15 @@ namespace Proy_back_QBD.Data
         public DbSet<Proy_back_QBD.Models.AppMedico.MedicoProductoAsignado> MedicoProductoAsignados { get; set; }
         public DbSet<Proy_back_QBD.Models.AppMedico.PedidoMedico> PedidosMedico { get; set; }
         public DbSet<Proy_back_QBD.Models.AppMedico.PedidoMedicoDetalle> PedidosMedicoDetalle { get; set; }
+        public DbSet<Proy_back_QBD.Models.Clinica.ClinicaAgenda> ClinicaAgendas { get; set; }
+        public DbSet<Proy_back_QBD.Models.Clinica.ClinicaHorario> ClinicaHorarios { get; set; }
+        public DbSet<Proy_back_QBD.Models.Clinica.ClinicaBloqueo> ClinicaBloqueos { get; set; }
+        public DbSet<Proy_back_QBD.Models.Clinica.ClinicaAsistente> ClinicaAsistentes { get; set; }
+        public DbSet<Proy_back_QBD.Models.Clinica.ClinicaPaciente> ClinicaPacientes { get; set; }
+        public DbSet<Proy_back_QBD.Models.Clinica.ClinicaCita> ClinicaCitas { get; set; }
+        public DbSet<Proy_back_QBD.Models.Clinica.ClinicaAtencion> ClinicaAtenciones { get; set; }
+        public DbSet<Proy_back_QBD.Models.Clinica.ClinicaReceta> ClinicaRecetas { get; set; }
+        public DbSet<Proy_back_QBD.Models.Clinica.ClinicaRecetaItem> ClinicaRecetaItems { get; set; }
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             modelBuilder.ApplyConfigurationsFromAssembly(typeof(ApiContext).Assembly);

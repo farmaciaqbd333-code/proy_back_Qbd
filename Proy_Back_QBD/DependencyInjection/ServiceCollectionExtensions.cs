@@ -159,6 +159,9 @@ namespace Proy_back_QBD.DependencyInjection
             services.AddScoped<IPacienteService, PacienteService>();
             services.AddScoped<IMedicoService, MedicoService>();
             services.AddScoped<Proy_back_QBD.Services.AppMedico.IAppMedicoService, Proy_back_QBD.Services.AppMedico.AppMedicoService>();
+            services.AddScoped<Proy_back_QBD.Services.Clinica.ClinicaCuentas>();
+            services.AddScoped<Proy_back_QBD.Services.Clinica.ClinicaCitas>();
+            services.AddScoped<Proy_back_QBD.Services.Clinica.ClinicaHistorias>();
             services.AddScoped<IPedidoService, PedidoService>();
             services.AddScoped<IFormulaService, FormulaService>();
             services.AddScoped<IFormulaRService, FormulaRService>();

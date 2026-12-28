@@ -1,0 +1,268 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using proy_back_Qbd.Exceptions;
+using Proy_back_QBD.Data;
+using Proy_back_QBD.Dto.Clinica;
+using Proy_back_QBD.Models;
+using Proy_back_QBD.Models.AppMedico;
+using Proy_back_QBD.Models.Clinica;
+using Proy_back_QBD.Security;
+using Proy_back_QBD.Services;
+using Proy_back_QBD.Services.AppMedico;
+using Proy_back_QBD.Services.Clinica;
+using Xunit;
+
+namespace Proy_Back_QBD.Tests;
+
+/// <summary>Módulo Clínica: horario, citas, cuentas, historia clínica y recetas.</summary>
+public class ClinicaModuloTests
+{
+    private const string Ana = "91379", Luis = "24669";
+    private static readonly SesionMedico SesionAna = new(1, 1);
+    private static readonly Profesional MedicoAna = new(Ana, false, 1), MedicoLuis = new(Luis, false, 2);
+    private static DateOnly Manana => DateOnly.FromDateTime(EstadoTurno.AhoraLima()).AddDays(1);
+
+    private sealed record Entorno(ApiContext Ctx, ClinicaCuentas Cuentas, ClinicaCitas Citas, ClinicaHistorias Historias);
+
+    private static async Task<Entorno> Crear()
+    {
+        var ctx = new ApiContext(new DbContextOptionsBuilder<ApiContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        ctx.Sedes.Add(new Sede { Id = 1, Nombre = "CENTRAL" });
+        ctx.Especialidads.Add(new Especialidad { Id = 1, Nombre = "DERMATOLOGIA" });
+        ctx.Personas.AddRange(new Persona { Id = 1, NombreCompleto = "ANA PEREZ " }, new Persona { Id = 2, NombreCompleto = "LUIS ROJAS" });
+        ctx.Medicos.AddRange(
+            new Medico { Id = 10, Cmp = "091379", SedeId = 1, PersonaId = 1, EspecialidadId = 1, CreadorId = 1, ModificadorId = 1 },
+            new Medico { Id = 20, Cmp = "24669", SedeId = 1, PersonaId = 2, EspecialidadId = 1, CreadorId = 1, ModificadorId = 1 });
+        ctx.MedicoAccesos.AddRange(new MedicoAcceso { Id = 1, Cmp = Ana, Activo = true, VersionToken = 1 }, new MedicoAcceso { Id = 2, Cmp = Luis, Activo = true, VersionToken = 1 });
+        ctx.ListaPrecios.AddRange(new ListaPrecio { Id = 1, Producto = "CREMA A", CodigoA = "A1", PrecioA = 27m }, new ListaPrecio { Id = 2, Producto = "NO ASIGNADA", PrecioA = 5m });
+        ctx.MedicoProductoAsignados.Add(new MedicoProductoAsignado { ListaPrecioId = 1, MedicoId = 10, Cmp = Ana });
+        await ctx.SaveChangesAsync();
+        var jwt = Options.Create(new JwtOptions { Secret = "clave-de-pruebas-de-al-menos-32-caracteres!!" });
+        return new Entorno(ctx, new ClinicaCuentas(ctx, jwt), new ClinicaCitas(ctx), new ClinicaHistorias(ctx, new AppMedicoService(ctx, jwt)));
+    }
+
+    /// <summary>Atiende todos los días de 9 a 10 en consultas de 30 minutos: dos horas por día.</summary>
+    private static AgendaDto Agenda(bool activa = true) => new()
+    {
+        Activa = activa, DuracionMin = 30,
+        Horario = Enumerable.Range(0, 7).Select(d => new HorarioTramoDto { DiaSemana = d, Desde = new(9, 0), Hasta = new(10, 0), SedeId = 1 }).ToList(),
+    };
+
+    private static async Task<ClinicaPaciente> Paciente(Entorno e, string doc = "12345678")
+    {
+        await e.Cuentas.Registrar(new PacienteRegistroReq { Documento = doc, Nombre = "Rosa Quispe", Telefono = "987654321", Contrasena = "secreta1", Acepta = true });
+        return await e.Ctx.ClinicaPacientes.SingleAsync(p => p.Documento == doc);
+    }
+
+    private static CitaCrearReq Pedir(string? cmp, int hora = 9, int minuto = 0) => new() { Cmp = cmp, Fecha = Manana, Hora = new(hora, minuto), SedeId = 1 };
+
+    [Fact]
+    public async Task Reserva_OcupaLaHora_YSoloMuestraMedicosConAgendaAbierta()
+    {
+        var e = await Crear();
+        await e.Citas.GuardarAgenda(Ana, Agenda());
+        await e.Citas.GuardarAgenda(Luis, Agenda(activa: false));
+        Assert.Equal(new[] { Ana }, (await e.Citas.MedicosPublicos()).Select(m => m.Cmp));
+
+        var cita = await e.Citas.Reservar(await Paciente(e), Pedir("091379"));
+        Assert.Equal(("ANA PEREZ", "RESERVADA", "Sede CENTRAL"), (cita.Medico, cita.Estado, cita.Lugar));
+        var dia = (await e.Citas.Horas(Ana, null, Manana, 1, true)).Single();
+        Assert.Equal(new TimeOnly(9, 30), Assert.Single(dia.Horas).Hora);
+
+        var otro = await Paciente(e, "87654321");
+        await Assert.ThrowsAsync<BadRequestException>(() => e.Citas.Reservar(otro, Pedir(Ana)));
+        await Assert.ThrowsAsync<BadRequestException>(() => e.Citas.Reservar(otro, Pedir(Luis)));       // agenda cerrada
+        await Assert.ThrowsAsync<BadRequestException>(() => e.Citas.Reservar(otro, Pedir(Ana, 9, 10))); // fuera de turno
+    }
+
+    [Fact]
+    public async Task ConsultaGeneral_ReparteEntreMedicosLibres()
+    {
+        var e = await Crear();
+        await e.Citas.GuardarAgenda(Ana, Agenda());
+        await e.Citas.GuardarAgenda(Luis, Agenda());
+        var c1 = await e.Citas.Reservar(await Paciente(e, "11111111"), Pedir(null));
+        var c2 = await e.Citas.Reservar(await Paciente(e, "22222222"), Pedir(null));
+        Assert.True(c1.EsGeneral);
+        Assert.NotEqual(c1.Cmp, c2.Cmp);
+        var tercero = await Paciente(e, "33333333");
+        await Assert.ThrowsAsync<BadRequestException>(() => e.Citas.Reservar(tercero, Pedir(null)));
+    }
+
+    [Fact]
+    public async Task Cancelar_LiberaLaHora_YDiaBloqueadoNoOfreceHoras()
+    {
+        var e = await Crear();
+        await e.Citas.GuardarAgenda(Ana, Agenda());
+        var p = await Paciente(e);
+        var cita = await e.Citas.Reservar(p, Pedir(Ana));
+        await Assert.ThrowsAsync<BadRequestException>(() => e.Citas.Reservar(p, Pedir(null))); // ya tiene cita a esa hora
+        await e.Citas.CancelarPropia(p, cita.Id);
+        Assert.Equal(2, (await e.Citas.Horas(Ana, null, Manana, 1, true)).Single().Horas.Count);
+        await Assert.ThrowsAsync<BadRequestException>(() => e.Citas.CancelarPropia(p, cita.Id));
+
+        var conBloqueo = Agenda();
+        conBloqueo.Bloqueos.Add(Manana);
+        await e.Citas.GuardarAgenda(Ana, conBloqueo);
+        Assert.Empty(await e.Citas.Horas(Ana, null, Manana, 1, true));
+    }
+
+    [Fact]
+    public async Task Horario_ConTurnosCruzados_SeRechaza()
+    {
+        var e = await Crear();
+        var a = Agenda();
+        a.Horario.Add(new HorarioTramoDto { DiaSemana = 1, Desde = new(9, 30), Hasta = new(11, 0) });
+        await Assert.ThrowsAsync<BadRequestException>(() => e.Citas.GuardarAgenda(Ana, a));
+    }
+
+    [Fact]
+    public async Task Historia_CadaMedicoVeSoloLoSuyo_YElPacienteSinNotasPrivadasYVerificado()
+    {
+        var e = await Crear();
+        var hoy = Manana.AddDays(-1);
+        var p = await Paciente(e);
+        // Cita de hoy, ya registrada
+        e.Ctx.ClinicaCitas.Add(new ClinicaCita { Id = 1, PacienteId = p.Id, Cmp = Ana, Fecha = hoy, Hora = new(8, 0), DuracionMin = 30, Estado = EstadosCita.Confirmada });
+        await e.Ctx.SaveChangesAsync();
+
+        await e.Historias.Atender(MedicoAna, new AtencionReq { PacienteId = p.Id, CitaId = 1, Motivo = "Acné", Diagnostico = "Acné leve", NotasPrivadas = "reservado" });
+        Assert.Equal(EstadosCita.Atendida, (await e.Ctx.ClinicaCitas.SingleAsync()).Estado);
+        Assert.Equal("reservado", (await e.Historias.Historia(MedicoAna, p.Id)).Atenciones.Single().NotasPrivadas);
+
+        // Otro médico y la asistente no entran
+        await Assert.ThrowsAsync<NotFoundException>(() => e.Historias.Historia(MedicoLuis, p.Id));
+        await Assert.ThrowsAsync<BadRequestException>(() => e.Historias.Historia(new Profesional(Ana, true, 5), p.Id));
+
+        // El paciente, solo cuando vieron su documento
+        await Assert.ThrowsAsync<BadRequestException>(() => e.Historias.HistoriaPropia(p));
+        await Assert.ThrowsAsync<NotFoundException>(() => e.Cuentas.Verificar(p.Id, Luis));
+        await e.Cuentas.Verificar(p.Id, Ana);
+        var propia = (await e.Historias.HistoriaPropia(p)).Atenciones.Single();
+        Assert.Equal("Acné leve", propia.Diagnostico);
+        Assert.Null(propia.NotasPrivadas);
+        Assert.False(propia.Editable);
+
+        // Pasadas 24 horas no se altera
+        var a = await e.Ctx.ClinicaAtenciones.SingleAsync();
+        a.Fecha = a.Fecha.AddHours(-25);
+        await e.Ctx.SaveChangesAsync();
+        await Assert.ThrowsAsync<BadRequestException>(() => e.Historias.EditarAtencion(MedicoAna, a.Id, new AtencionReq { Motivo = "x", Diagnostico = "y" }));
+    }
+
+    [Fact]
+    public async Task Receta_ManualYProductoAsignado_SeEnviaUnaVezAQbd()
+    {
+        var e = await Crear();
+        await e.Citas.GuardarAgenda(Ana, Agenda());
+        var p = await Paciente(e);
+        await e.Citas.Reservar(p, Pedir(Ana));
+
+        RecetaReq Con(params RecetaItemDto[] items) => new() { PacienteId = p.Id, Items = items.ToList() };
+        await Assert.ThrowsAsync<BadRequestException>(() => e.Historias.Recetar(MedicoAna, SesionAna, Con(new RecetaItemDto { ProductoId = 2 }))); // no asignado
+        await Assert.ThrowsAsync<BadRequestException>(() => e.Historias.Recetar(MedicoAna, SesionAna, Con(new RecetaItemDto { Descripcion = " " })));
+
+        var r = await e.Historias.Recetar(MedicoAna, SesionAna, Con(
+            new RecetaItemDto { Descripcion = "Ácido azelaico 15% crema", Cantidad = 2, FormaFarmaceutica = "Crema", Contenido = 30, Um = "G", ZonaAplicacion = "Rostro" },
+            new RecetaItemDto { ProductoId = 1, Descripcion = "nombre falso" }));
+        Assert.Equal(new[] { "Ácido azelaico 15% crema", "CREMA A" }, r.Items.Select(i => i.Descripcion));
+
+        var enviada = await e.Historias.Enviar(MedicoAna, SesionAna, r.Id, 1);
+        Assert.Equal("PENDIENTE", enviada.PedidoEstado);
+        var pedido = await e.Ctx.PedidosMedico.Include(x => x.Detalles).SingleAsync();
+        Assert.Equal(27m, pedido.Total);
+        var manual = pedido.Detalles.Single(d => d.ListaPrecioId == null);
+        Assert.Equal(("Ácido azelaico 15% crema", 2, "Crema · 30 G · Zona: Rostro"), (manual.Producto, manual.Cantidad, manual.Observacion));
+        await Assert.ThrowsAsync<BadRequestException>(() => e.Historias.Enviar(MedicoAna, SesionAna, r.Id, 1));
+        await Assert.ThrowsAsync<BadRequestException>(() => e.Historias.Anular(MedicoAna, r.Id));
+    }
+
+    [Fact]
+    public async Task Cuentas_DocumentoRepetido_Bloqueo_YAsistenteSinMedico()
+    {
+        var e = await Crear();
+        await Paciente(e);
+        await Assert.ThrowsAsync<BadRequestException>(() => Paciente(e));
+        for (int i = 0; i < AppMedicoReglas.MaxIntentos; i++)
+            await Assert.ThrowsAsync<NoAutorizadoException>(() => e.Cuentas.LoginPaciente(new ClinicaLoginReq { Documento = "12345678", Contrasena = "mala" }));
+        await Assert.ThrowsAsync<NoAutorizadoException>(() => e.Cuentas.LoginPaciente(new ClinicaLoginReq { Documento = "12345678", Contrasena = "secreta1" }));
+
+        var clave = await e.Cuentas.CrearAsistente(Ana, new AsistenteCrearReq { Documento = "44444444", Nombre = "Eva" });
+        await Assert.ThrowsAsync<BadRequestException>(() => e.Cuentas.CrearAsistente(Luis, new AsistenteCrearReq { Documento = "44444444", Nombre = "Eva" }));
+        await Assert.ThrowsAsync<NotFoundException>(() => e.Cuentas.RestablecerAsistente(Luis, clave.Id));
+        var login = new ClinicaLoginReq { Documento = "44444444", Contrasena = clave.ContrasenaTemporal };
+        Assert.Equal("ANA PEREZ", (await e.Cuentas.LoginAsistente(login)).Asistente!.Medico);
+        (await e.Ctx.MedicoAccesos.SingleAsync(a => a.Cmp == Ana)).Activo = false;
+        await e.Ctx.SaveChangesAsync();
+        await Assert.ThrowsAsync<NoAutorizadoException>(() => e.Cuentas.LoginAsistente(login));
+    }
+
+    [Fact]
+    public async Task RegistroSobrePacienteDelConsultorio_NoRevelaCitasNiQuedaVerificado()
+    {
+        var e = await Crear();
+        await e.Citas.GuardarAgenda(Ana, Agenda());
+        await e.Citas.ReservarPara(new CitaPacienteReq { Documento = "12345678", Nombre = "Rosa", Cmp = Ana, Fecha = Manana, Hora = new(9, 0), SedeId = 1 }, OrigenesCita.Medico);
+        var p = await Paciente(e);
+        Assert.False(p.Verificado);
+        Assert.Empty(await e.Citas.CitasDe(p));
+        await e.Cuentas.Verificar(p.Id, Ana);
+        Assert.Single(await e.Citas.CitasDe(p));
+    }
+
+    // ===================== PostgreSQL =====================
+
+    private static ApiContext Postgres(AppMedicoTests.SinFilas filas) => new(new DbContextOptionsBuilder<ApiContext>()
+        .UseNpgsql("Host=127.0.0.1;Port=1;Database=x;Username=x;Password=x").AddInterceptors(new AppMedicoTests.SinBase(), filas).Options);
+
+    [Fact]
+    public async Task Consultas_SeTraducenASqlDePostgres()
+    {
+        var filas = new AppMedicoTests.SinFilas();
+        using var ctx = Postgres(filas);
+        var jwt = Options.Create(new JwtOptions { Secret = "clave-de-pruebas-de-al-menos-32-caracteres!!" });
+        var cuentas = new ClinicaCuentas(ctx, jwt);
+        var citas = new ClinicaCitas(ctx);
+        var historias = new ClinicaHistorias(ctx, new AppMedicoService(ctx, jwt));
+        var p = new ClinicaPaciente { Id = 1, Verificado = true };
+
+        // La base simulada no devuelve filas: solo importa que ninguna consulta sea intraducible
+        async Task Probar(Func<Task> f)
+        {
+            try { await f(); }
+            catch (Exception ex) { Assert.DoesNotContain("could not be translated", ex.ToString()); }
+        }
+        await Probar(() => cuentas.Pacientes("ROSA 123", Ana));
+        await Probar(() => cuentas.Asistentes(Ana));
+        await Probar(() => cuentas.LoginPaciente(new ClinicaLoginReq { Documento = "12345678", Contrasena = "x" }));
+        await Probar(() => cuentas.Verificar(1, Ana));
+        await Probar(() => citas.Medicos());
+        await Probar(() => citas.Agenda(Ana));
+        await Probar(() => citas.Horas(Ana, 1, null, 14, false));
+        await Probar(() => citas.Horas(null, null, null, 14, true));
+        await Probar(() => citas.Citas(Ana, null, null, 1, "RESERVADA"));
+        await Probar(() => citas.CitasDe(p));
+        await Probar(() => citas.CancelarPropia(p, 1));
+        await Probar(() => citas.CambiarEstado(1, Ana, new CitaEstadoReq { Estado = "CONFIRMADA" }));
+        await Probar(() => citas.Reservar(p, Pedir(Ana)));
+        await Probar(() => historias.HistoriaPropia(p));
+        await Probar(() => historias.Anular(MedicoAna, 1));
+        foreach (var tabla in new[] { "clinica_paciente", "clinica_asistente", "clinica_cita", "clinica_horario", "clinica_agenda", "clinica_atencion", "clinica_receta" })
+            Assert.Contains(filas.Sql, q => q.Contains(tabla));
+    }
+
+    [Fact]
+    public void Esquema_TieneTodasLasColumnasDelModelo()
+    {
+        var sql = Proy_back_QBD.Data.DatabaseStartupMigrator.SentenciasSql(Proy_back_QBD.Data.DatabaseStartupMigrator.LeerSqlEmbebido("clinica.sql"));
+        using var ctx = Postgres(new AppMedicoTests.SinFilas());
+        var tipos = ctx.Model.GetEntityTypes().Where(t => t.ClrType.Namespace == "Proy_back_QBD.Models.Clinica").ToList();
+        Assert.Equal(9, tipos.Count);
+        foreach (var t in tipos)
+        {
+            var crear = sql.Single(s => s.StartsWith($"CREATE TABLE IF NOT EXISTS {t.GetTableName()} ("));
+            var columnas = crear.Split('\n').Skip(1).Select(l => l.Trim().Split(' ')[0]).Where(c => c.Length > 0 && c != ")").ToHashSet();
+            Assert.Equal(t.GetProperties().Select(p => p.GetColumnName()).OrderBy(c => c, StringComparer.Ordinal), columnas.OrderBy(c => c, StringComparer.Ordinal));
+        }
+    }
+}

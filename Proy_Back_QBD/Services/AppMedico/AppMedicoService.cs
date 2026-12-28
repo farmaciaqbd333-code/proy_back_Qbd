@@ -30,6 +30,7 @@ namespace Proy_back_QBD.Services.AppMedico
         Task<List<PacienteBusquedaRes>> BuscarPacientes(SesionMedico sesion, PacienteBuscarReq request);
         Task<PacienteDniRes> ConsultarDni(SesionMedico sesion, PacienteDniReq request, CancellationToken ct = default);
         Task<PedidoMedicoRes> CrearPedido(SesionMedico sesion, PedidoMedicoCreateReq request);
+        Task<Dictionary<int, string>> ProductosPermitidos(SesionMedico sesion, List<int> ids);
         Task<List<PedidoMedicoRes>> MisPedidos(SesionMedico sesion);
         Task<PedidoMedicoRes> MiPedido(SesionMedico sesion, int id);
         Task<PedidoMedicoRes> AnularMiPedido(SesionMedico sesion, int id);
@@ -539,6 +540,16 @@ namespace Proy_back_QBD.Services.AppMedico
 
         // ===================== Pedidos del médico =====================
 
+        /// <summary>Nombre de los productos activos que QBD asignó al médico (en cualquier sede), de los pedidos.</summary>
+        public async Task<Dictionary<int, string>> ProductosPermitidos(SesionMedico sesion, List<int> ids)
+        {
+            var acceso = await Sesion(sesion);
+            var asignados = await ProductosAsignados(acceso.Cmp);
+            var validos = ids.Where(asignados.Contains).ToList();
+            return await _context.ListaPrecios.AsNoTracking().Where(p => validos.Contains(p.Id) && p.Activo)
+                .ToDictionaryAsync(p => p.Id, p => p.Producto);
+        }
+
         public async Task<PedidoMedicoRes> CrearPedido(SesionMedico sesion, PedidoMedicoCreateReq request)
         {
             var (acceso, filas) = await SesionConFilas(sesion);
@@ -578,7 +589,7 @@ namespace Proy_back_QBD.Services.AppMedico
 
             // Precios SIEMPRE desde la base (Lista A de la sede del pedido), nunca desde la app
             // Solo productos asignados al médico: uno quitado de su lista cuenta como "no disponible"
-            var ids = request.Items.Select(i => i.ProductoId).Distinct().ToList();
+            var ids = request.Items.Where(i => i.FormulaManual == null).Select(i => i.ProductoId).Distinct().ToList();
             var asignados = (await ProductosAsignados(acceso.Cmp, sedeId)).ToList();
             var productos = await _context.ListaPrecios.AsNoTracking()
                 .Where(p => ids.Contains(p.Id) && p.Activo && asignados.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
@@ -602,6 +613,16 @@ namespace Proy_back_QBD.Services.AppMedico
             };
             foreach (var item in request.Items)
             {
+                if (item.FormulaManual != null)
+                {
+                    pedido.Detalles.Add(new PedidoMedicoDetalle
+                    {
+                        Producto = item.FormulaManual,
+                        Cantidad = item.Cantidad,
+                        Observacion = AppMedicoReglas.Limpiar(item.Observacion),
+                    });
+                    continue;
+                }
                 var p = productos[item.ProductoId];
                 var precio = p.PrecioA ?? 0m;
                 pedido.Detalles.Add(new PedidoMedicoDetalle

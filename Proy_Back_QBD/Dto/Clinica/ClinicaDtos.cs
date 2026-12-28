@@ -1,0 +1,225 @@
+namespace Proy_back_QBD.Dto.Clinica
+{
+    // ---------- Cuentas ----------
+    public class ClinicaLoginReq { public string? Documento { get; set; } public string? Contrasena { get; set; } }
+    public class ClinicaClaveReq { public string? Actual { get; set; } public string? Nueva { get; set; } }
+
+    public class PacienteRegistroReq
+    {
+        public string? Documento { get; set; }
+        public string? Nombre { get; set; }
+        public DateOnly? FechaNacimiento { get; set; }
+        public string? Telefono { get; set; }
+        public string? Correo { get; set; }
+        public string? Contrasena { get; set; }
+        /// <summary>Acepta el tratamiento de sus datos personales y de salud.</summary>
+        public bool Acepta { get; set; }
+    }
+
+    public class PacienteEditarReq { public string? Telefono { get; set; } public string? Correo { get; set; } }
+
+    public class ClinicaSesionRes
+    {
+        public string Token { get; set; } = "";
+        public DateTime Expira { get; set; }
+        public PacientePerfilRes? Paciente { get; set; }
+        public AsistentePerfilRes? Asistente { get; set; }
+    }
+
+    public class PacientePerfilRes
+    {
+        public int Id { get; set; }
+        public string Documento { get; set; } = "";
+        public string Nombre { get; set; } = "";
+        public DateOnly? FechaNacimiento { get; set; }
+        public string? Telefono { get; set; }
+        public string? Correo { get; set; }
+        /// <summary>false: aún no ve su historia clínica.</summary>
+        public bool Verificado { get; set; }
+        public bool DebeCambiarContrasena { get; set; }
+    }
+
+    public class AsistentePerfilRes
+    {
+        public int Id { get; set; }
+        public string Documento { get; set; } = "";
+        public string Nombre { get; set; } = "";
+        public string? Telefono { get; set; }
+        public bool DebeCambiarContrasena { get; set; }
+        public bool Activo { get; set; }
+        public DateTime? UltimoIngreso { get; set; }
+        public string Cmp { get; set; } = "";
+        public string Medico { get; set; } = "";
+    }
+
+    public class AsistenteCrearReq { public string? Documento { get; set; } public string? Nombre { get; set; } public string? Telefono { get; set; } }
+
+    /// <summary>La contraseña temporal se muestra una sola vez.</summary>
+    public class ClaveTemporalRes { public int Id { get; set; } public string ContrasenaTemporal { get; set; } = ""; }
+
+    // ---------- Agenda ----------
+    public class HorarioTramoDto { public int DiaSemana { get; set; } public TimeOnly Desde { get; set; } public TimeOnly Hasta { get; set; } public int? SedeId { get; set; } }
+
+    public class AgendaDto
+    {
+        public bool Activa { get; set; }
+        public int DuracionMin { get; set; } = 30;
+        public List<HorarioTramoDto> Horario { get; set; } = new();
+        /// <summary>Días que no atiende (de hoy en adelante).</summary>
+        public List<DateOnly> Bloqueos { get; set; } = new();
+    }
+
+    public class MedicoClinicaRes
+    {
+        public string Cmp { get; set; } = "";
+        public string Nombre { get; set; } = "";
+        public string? Especialidad { get; set; }
+        public string? FotoUrl { get; set; }
+        public string? Presentacion { get; set; }
+        public string? Consultorio { get; set; }
+        public List<int?> Sedes { get; set; } = new();
+        // Solo para el personal
+        public bool Activa { get; set; }
+        public int Tramos { get; set; }
+        public int Asistentes { get; set; }
+    }
+
+    public class HoraLibreRes { public TimeOnly Hora { get; set; } public int? SedeId { get; set; } public string Lugar { get; set; } = ""; }
+    public class DiaLibreRes { public DateOnly Fecha { get; set; } public List<HoraLibreRes> Horas { get; set; } = new(); }
+
+    // ---------- Citas ----------
+    public class CitaCrearReq
+    {
+        /// <summary>null = consulta general: se asigna un médico libre a esa hora.</summary>
+        public string? Cmp { get; set; }
+        public DateOnly Fecha { get; set; }
+        public TimeOnly Hora { get; set; }
+        public int? SedeId { get; set; }
+        public string? Motivo { get; set; }
+    }
+
+    /// <summary>Cita que registra el consultorio o QBD para un paciente.</summary>
+    public class CitaPacienteReq : CitaCrearReq
+    {
+        public string? Documento { get; set; }
+        public string? Nombre { get; set; }
+        public string? Telefono { get; set; }
+    }
+
+    public class CitaEstadoReq { public string? Estado { get; set; } public string? Respuesta { get; set; } }
+
+    public class CitaRes
+    {
+        public int Id { get; set; }
+        public DateOnly Fecha { get; set; }
+        public TimeOnly Hora { get; set; }
+        public int DuracionMin { get; set; }
+        public string Estado { get; set; } = "";
+        public bool EsGeneral { get; set; }
+        public string Origen { get; set; } = "";
+        public string? Motivo { get; set; }
+        public string? Respuesta { get; set; }
+        public int? SedeId { get; set; }
+        public string Lugar { get; set; } = "";
+        public string Cmp { get; set; } = "";
+        public string Medico { get; set; } = "";
+        public string? Especialidad { get; set; }
+        public int PacienteId { get; set; }
+        public string Paciente { get; set; } = "";
+        public string Documento { get; set; } = "";
+        public string? Telefono { get; set; }
+        public bool PacienteVerificado { get; set; }
+    }
+
+    // ---------- Pacientes e historia ----------
+    public class PacienteClinicaRes
+    {
+        public int Id { get; set; }
+        public string Documento { get; set; } = "";
+        public string Nombre { get; set; } = "";
+        public string? Telefono { get; set; }
+        public string? Correo { get; set; }
+        public DateOnly? FechaNacimiento { get; set; }
+        public bool Verificado { get; set; }
+        public bool TieneCuenta { get; set; }
+        public bool Activo { get; set; }
+        public DateOnly? UltimaCita { get; set; }
+    }
+
+    public class AntecedentesReq { public string? Alergias { get; set; } public string? Antecedentes { get; set; } }
+
+    public class AtencionReq
+    {
+        public int PacienteId { get; set; }
+        public int? CitaId { get; set; }
+        public string? Motivo { get; set; }
+        public string? Examen { get; set; }
+        public string? Diagnostico { get; set; }
+        public string? Indicaciones { get; set; }
+        public string? NotasPrivadas { get; set; }
+    }
+
+    public class AtencionRes
+    {
+        public int Id { get; set; }
+        public DateTime Fecha { get; set; }
+        public string Medico { get; set; } = "";
+        public string? Especialidad { get; set; }
+        public string Motivo { get; set; } = "";
+        public string? Examen { get; set; }
+        public string Diagnostico { get; set; } = "";
+        public string? Indicaciones { get; set; }
+        /// <summary>Solo para el médico; al paciente nunca se le envía.</summary>
+        public string? NotasPrivadas { get; set; }
+        public bool Editable { get; set; }
+    }
+
+    public class RecetaItemDto
+    {
+        /// <summary>Producto de la lista del médico; null = fórmula escrita a mano.</summary>
+        public int? ProductoId { get; set; }
+        public string? Descripcion { get; set; }
+        public int Cantidad { get; set; } = 1;
+        public string? FormaFarmaceutica { get; set; }
+        public decimal? Contenido { get; set; }
+        public string? Um { get; set; }
+        public string? Diagnostico { get; set; }
+        public string? ZonaAplicacion { get; set; }
+        public string? Indicaciones { get; set; }
+    }
+
+    public class RecetaReq
+    {
+        public int PacienteId { get; set; }
+        public int? AtencionId { get; set; }
+        public string? Indicaciones { get; set; }
+        public List<RecetaItemDto>? Items { get; set; }
+    }
+
+    public class RecetaRes
+    {
+        public int Id { get; set; }
+        public DateTime Fecha { get; set; }
+        public string Cmp { get; set; } = "";
+        public string Medico { get; set; } = "";
+        public string? Especialidad { get; set; }
+        public string Paciente { get; set; } = "";
+        public string Documento { get; set; } = "";
+        public string? Indicaciones { get; set; }
+        public bool Anulada { get; set; }
+        public int? PedidoMedicoId { get; set; }
+        /// <summary>Estado del pedido enviado a QBD.</summary>
+        public string? PedidoEstado { get; set; }
+        public List<RecetaItemDto> Items { get; set; } = new();
+    }
+
+    public class HistoriaRes
+    {
+        public PacienteClinicaRes Paciente { get; set; } = new();
+        public string? Alergias { get; set; }
+        public string? Antecedentes { get; set; }
+        public List<CitaRes> Citas { get; set; } = new();
+        public List<AtencionRes> Atenciones { get; set; } = new();
+        public List<RecetaRes> Recetas { get; set; } = new();
+    }
+}

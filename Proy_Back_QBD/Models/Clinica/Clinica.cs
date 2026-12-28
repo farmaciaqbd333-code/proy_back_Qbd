@@ -1,0 +1,169 @@
+using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
+
+namespace Proy_back_QBD.Models.Clinica
+{
+    // Módulo Clínica. Tablas en SQL/clinica.sql. "Cmp" es siempre el CMP normalizado (AppMedicoReglas.NormalizarCmp).
+
+    /// <summary>Cuenta con contraseña del módulo: asistente o paciente.</summary>
+    public abstract class CuentaClinica
+    {
+        [Key, Column("id")] public int Id { get; set; }
+        /// <summary>DNI o carné; es el usuario con que ingresa. Único por tipo de cuenta.</summary>
+        [Column("documento")] public string Documento { get; set; } = "";
+        [Column("nombre")] public string Nombre { get; set; } = "";
+        [Column("telefono")] public string? Telefono { get; set; }
+        /// <summary>BCrypt. null = todavía no tiene contraseña (paciente registrado por el consultorio).</summary>
+        [Column("contrasena_hash")] public string? ContrasenaHash { get; set; }
+        [Column("activo")] public bool Activo { get; set; } = true;
+        [Column("debe_cambiar")] public bool DebeCambiar { get; set; }
+        /// <summary>Sube al cambiar la contraseña o desactivar: cierra las sesiones abiertas.</summary>
+        [Column("version_token")] public int VersionToken { get; set; } = 1;
+        [Column("intentos_fallidos")] public int IntentosFallidos { get; set; }
+        [Column("bloqueado_hasta")] public DateTime? BloqueadoHasta { get; set; }
+        [Column("ultimo_ingreso")] public DateTime? UltimoIngreso { get; set; }
+        [Column("fecha_creacion")] public DateTime FechaCreacion { get; set; }
+    }
+
+    /// <summary>Asistente de UN médico (o clínica): maneja su agenda, no ve historias clínicas.</summary>
+    [Table("clinica_asistente")]
+    public class ClinicaAsistente : CuentaClinica
+    {
+        [Column("cmp")] public string Cmp { get; set; } = "";
+    }
+
+    [Table("clinica_paciente")]
+    public class ClinicaPaciente : CuentaClinica
+    {
+        [Column("fecha_nacimiento")] public DateOnly? FechaNacimiento { get; set; }
+        [Column("correo")] public string? Correo { get; set; }
+        [Column("alergias")] public string? Alergias { get; set; }
+        [Column("antecedentes")] public string? Antecedentes { get; set; }
+        /// <summary>El consultorio o QBD vio su documento. Sin esto la cuenta NO ve la historia clínica:
+        /// cualquiera podría registrarse con el DNI de otra persona.</summary>
+        [Column("verificado")] public bool Verificado { get; set; }
+        [Column("fecha_consentimiento")] public DateTime? FechaConsentimiento { get; set; }
+    }
+
+    [Table("clinica_agenda")]
+    public class ClinicaAgenda
+    {
+        [Key, Column("cmp")] public string Cmp { get; set; } = "";
+        /// <summary>true: aparece en la web y recibe reservas de pacientes.</summary>
+        [Column("activa")] public bool Activa { get; set; }
+        [Column("duracion_min")] public int DuracionMin { get; set; } = 30;
+        [Column("fecha_modificacion")] public DateTime FechaModificacion { get; set; }
+    }
+
+    /// <summary>Tramo de atención semanal. SedeId null = su consultorio.</summary>
+    [Table("clinica_horario")]
+    public class ClinicaHorario
+    {
+        [Key, Column("id")] public int Id { get; set; }
+        [Column("cmp")] public string Cmp { get; set; } = "";
+        /// <summary>0 = domingo … 6 = sábado.</summary>
+        [Column("dia_semana")] public int DiaSemana { get; set; }
+        [Column("desde")] public TimeOnly Desde { get; set; }
+        [Column("hasta")] public TimeOnly Hasta { get; set; }
+        [Column("sede_id")] public int? SedeId { get; set; }
+    }
+
+    /// <summary>Día en que el médico no atiende (vacaciones, feriado).</summary>
+    [Table("clinica_bloqueo")]
+    public class ClinicaBloqueo
+    {
+        [Key, Column("id")] public int Id { get; set; }
+        [Column("cmp")] public string Cmp { get; set; } = "";
+        [Column("fecha")] public DateOnly Fecha { get; set; }
+    }
+
+    [Table("clinica_cita")]
+    public class ClinicaCita
+    {
+        [Key, Column("id")] public int Id { get; set; }
+        [Column("paciente_id")] public int PacienteId { get; set; }
+        [Column("cmp")] public string Cmp { get; set; } = "";
+        [Column("sede_id")] public int? SedeId { get; set; }
+        [Column("fecha")] public DateOnly Fecha { get; set; }
+        [Column("hora")] public TimeOnly Hora { get; set; }
+        [Column("duracion_min")] public int DuracionMin { get; set; }
+        [Column("estado")] public string Estado { get; set; } = EstadosCita.Reservada;
+        /// <summary>El paciente pidió consulta general y el sistema eligió al médico libre.</summary>
+        [Column("es_general")] public bool EsGeneral { get; set; }
+        /// <summary>PACIENTE (web), MEDICO (médico o asistente) o QBD.</summary>
+        [Column("origen")] public string Origen { get; set; } = OrigenesCita.Paciente;
+        [Column("motivo")] public string? Motivo { get; set; }
+        /// <summary>Mensaje del consultorio para el paciente.</summary>
+        [Column("respuesta")] public string? Respuesta { get; set; }
+        [Column("fecha_creacion")] public DateTime FechaCreacion { get; set; }
+        [Column("fecha_modificacion")] public DateTime FechaModificacion { get; set; }
+        [ForeignKey(nameof(PacienteId))] public ClinicaPaciente? Paciente { get; set; }
+    }
+
+    public static class EstadosCita
+    {
+        public const string Reservada = "RESERVADA";
+        public const string Confirmada = "CONFIRMADA";
+        public const string Atendida = "ATENDIDA";
+        public const string NoAsistio = "NO ASISTIO";
+        public const string Cancelada = "CANCELADA";
+        public static readonly string[] Todos = { Reservada, Confirmada, Atendida, NoAsistio, Cancelada };
+        public static bool Abierta(string estado) => estado is Reservada or Confirmada;
+    }
+
+    public static class OrigenesCita
+    {
+        public const string Paciente = "PACIENTE";
+        public const string Medico = "MEDICO";
+        public const string Qbd = "QBD";
+    }
+
+    /// <summary>Entrada de la historia clínica. Solo la ve el médico que la escribió y el paciente (sin las notas privadas).</summary>
+    [Table("clinica_atencion")]
+    public class ClinicaAtencion
+    {
+        [Key, Column("id")] public int Id { get; set; }
+        [Column("paciente_id")] public int PacienteId { get; set; }
+        [Column("cmp")] public string Cmp { get; set; } = "";
+        [Column("cita_id")] public int? CitaId { get; set; }
+        [Column("fecha")] public DateTime Fecha { get; set; }
+        [Column("motivo")] public string Motivo { get; set; } = "";
+        [Column("examen")] public string? Examen { get; set; }
+        [Column("diagnostico")] public string Diagnostico { get; set; } = "";
+        [Column("indicaciones")] public string? Indicaciones { get; set; }
+        [Column("notas_privadas")] public string? NotasPrivadas { get; set; }
+        [Column("fecha_modificacion")] public DateTime FechaModificacion { get; set; }
+    }
+
+    [Table("clinica_receta")]
+    public class ClinicaReceta
+    {
+        [Key, Column("id")] public int Id { get; set; }
+        [Column("paciente_id")] public int PacienteId { get; set; }
+        [Column("cmp")] public string Cmp { get; set; } = "";
+        [Column("atencion_id")] public int? AtencionId { get; set; }
+        [Column("fecha")] public DateTime Fecha { get; set; }
+        [Column("indicaciones")] public string? Indicaciones { get; set; }
+        [Column("anulada")] public bool Anulada { get; set; }
+        /// <summary>Pedido (pedidos_medico) con que se envió a QBD para prepararla.</summary>
+        [Column("pedido_medico_id")] public int? PedidoMedicoId { get; set; }
+        [ForeignKey(nameof(ClinicaRecetaItem.RecetaId))] public List<ClinicaRecetaItem> Items { get; set; } = new();
+    }
+
+    /// <summary>Fórmula escrita a mano (ListaPrecioId null) o producto de la lista que QBD asignó al médico.</summary>
+    [Table("clinica_receta_item")]
+    public class ClinicaRecetaItem
+    {
+        [Key, Column("id")] public int Id { get; set; }
+        [Column("receta_id")] public int RecetaId { get; set; }
+        [Column("lista_precio_id")] public int? ListaPrecioId { get; set; }
+        [Column("descripcion")] public string Descripcion { get; set; } = "";
+        [Column("cantidad")] public int Cantidad { get; set; }
+        [Column("forma_farmaceutica")] public string? FormaFarmaceutica { get; set; }
+        [Column("contenido")] public decimal? Contenido { get; set; }
+        [Column("um")] public string? Um { get; set; }
+        [Column("diagnostico")] public string? Diagnostico { get; set; }
+        [Column("zona_aplicacion")] public string? ZonaAplicacion { get; set; }
+        [Column("indicaciones")] public string? Indicaciones { get; set; }
+    }
+}
