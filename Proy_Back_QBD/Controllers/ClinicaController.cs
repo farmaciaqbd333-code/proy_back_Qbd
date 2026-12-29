@@ -167,6 +167,28 @@ namespace Proy_back_QBD.Controllers
         [HttpPatch("citas/{id:int}")]
         public async Task<IActionResult> Estado(int id, [FromBody] CitaEstadoReq req) => Ok(await _citas.CambiarEstado(id, _yo.Cmp, req));
 
+        [HttpPost("citas/{id:int}/repetir")]
+        public async Task<IActionResult> Repetir(int id, [FromBody] RepetirReq req) => Ok(await _citas.Repetir(_yo.Cmp, id, req));
+
+        [HttpPost("citas/{id:int}/cancelar-futuras")]
+        public async Task<IActionResult> CancelarFuturas(int id, [FromBody] MotivoReq req) => Ok(await _citas.CancelarFuturas(_yo.Cmp, id, req));
+
+        [HttpPost("agenda/cancelar-dia")]
+        public async Task<IActionResult> CancelarDia([FromBody] CancelarDiaReq req) => Ok(await _citas.CancelarDia(_yo.Cmp, req));
+
+        [HttpGet("agenda/notas")]
+        public async Task<IActionResult> Notas([FromQuery] DateOnly desde, [FromQuery] DateOnly hasta) => Ok(await _citas.Notas(_yo.Cmp, desde, hasta));
+
+        [HttpPut("agenda/nota")]
+        public async Task<IActionResult> GuardarNota([FromBody] NotaDiaDto req) => Ok(await _citas.GuardarNota(_yo.Cmp, req));
+
+        // ----- Ficha del paciente -----
+        [HttpGet("pacientes/{id:int}/ficha")]
+        public async Task<IActionResult> Ficha(int id) => Ok(await _citas.Ficha(_yo.Cmp, id));
+
+        [HttpPut("pacientes/{id:int}/ficha")]
+        public async Task<IActionResult> GuardarFicha(int id, [FromBody] FichaReq req) => Ok(await _citas.GuardarFicha(_yo.Cmp, id, req));
+
         // ----- Pacientes -----
         [HttpGet("pacientes")]
         public async Task<IActionResult> Pacientes([FromQuery] string? texto) => Ok(await _cuentas.Pacientes(texto, _yo.Cmp));

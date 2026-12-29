@@ -46,6 +46,13 @@ namespace Proy_back_QBD.Services.Clinica
             return t;
         }
 
+        protected static string? CorreoOpcional(string? valor)
+        {
+            var c = AppMedicoReglas.Limpiar(valor)?.ToLowerInvariant();
+            if (c != null && !AppMedicoReglas.CorreoValido(c)) throw new BadRequestException("El correo no es válido.");
+            return c;
+        }
+
         protected async Task<FilaMedicoCmp?> Medico(string cmp)
         {
             if (_medicos.TryGetValue(cmp, out var m)) return m;

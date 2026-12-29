@@ -124,6 +124,10 @@ namespace Proy_back_QBD.Dto.Clinica
         public bool HoraEspecial { get; set; }
         /// <summary>Queda «por confirmar» en vez de confirmada.</summary>
         public bool PorConfirmar { get; set; }
+        /// <summary>Solo se guarda si el paciente es nuevo.</summary>
+        public string? Correo { get; set; }
+        /// <summary>Solo se guarda si el consultorio aún no tiene ficha del paciente.</summary>
+        public FichaDatos? Ficha { get; set; }
     }
 
     /// <summary>Cambios a una cita. Fecha y hora null = no se mueve.</summary>
@@ -138,6 +142,57 @@ namespace Proy_back_QBD.Dto.Clinica
         public int? SedeId { get; set; }
         public bool HoraEspecial { get; set; }
     }
+
+    /// <summary>Datos que el consultorio anota del paciente.</summary>
+    public class FichaDatos
+    {
+        public string? Telefono2 { get; set; }
+        public string? Sexo { get; set; }
+        public string? EstadoCivil { get; set; }
+        public string? Profesion { get; set; }
+        public string? Seguro { get; set; }
+        public string? Credencial { get; set; }
+        public string? Responsable { get; set; }
+        public string? ResponsableDocumento { get; set; }
+        public string? Procedencia { get; set; }
+        public decimal? Peso { get; set; }
+        public int? Altura { get; set; }
+        public string? Direccion { get; set; }
+        public string? Referencia { get; set; }
+        public string? Distrito { get; set; }
+        public string? Ciudad { get; set; }
+        public string? Zona { get; set; }
+        public string? Aviso { get; set; }
+        public string? Info { get; set; }
+        public string? Foto { get; set; }
+    }
+
+    /// <summary>Nombre, celular, correo y nacimiento solo se cambian si <see cref="FichaRes.DatosEditables"/>.</summary>
+    public class FichaReq
+    {
+        public string? Nombre { get; set; }
+        public string? Telefono { get; set; }
+        public string? Correo { get; set; }
+        public DateOnly? FechaNacimiento { get; set; }
+        public FichaDatos Ficha { get; set; } = new();
+    }
+
+    public class FichaRes
+    {
+        public PacienteClinicaRes Paciente { get; set; } = new();
+        /// <summary>false: el paciente tiene cuenta web (los cambia él) o también se atiende con otro médico.</summary>
+        public bool DatosEditables { get; set; }
+        public FichaDatos Ficha { get; set; } = new();
+    }
+
+    public class FechaHoraDto { public DateOnly Fecha { get; set; } public TimeOnly Hora { get; set; } }
+    public class RepetirReq { public List<FechaHoraDto>? Fechas { get; set; } public bool HoraEspecial { get; set; } }
+    public class OmitidaRes : FechaHoraDto { public string Motivo { get; set; } = ""; }
+    public class RepetirRes { public List<CitaRes> Creadas { get; set; } = new(); public List<OmitidaRes> Omitidas { get; set; } = new(); }
+
+    public class MotivoReq { public string? Motivo { get; set; } }
+    public class CancelarDiaReq : MotivoReq { public DateOnly Fecha { get; set; } public bool Bloquear { get; set; } }
+    public class NotaDiaDto { public DateOnly Fecha { get; set; } public string? Texto { get; set; } }
 
     public class BloqueoReq { public DateOnly Fecha { get; set; } public bool Bloquear { get; set; } }
 

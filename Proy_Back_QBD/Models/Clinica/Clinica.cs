@@ -77,6 +77,50 @@ namespace Proy_back_QBD.Models.Clinica
         [Column("fecha")] public DateOnly Fecha { get; set; }
     }
 
+    /// <summary>Datos del paciente que anota cada consultorio. Una por paciente y médico: otro médico no la ve, tampoco QBD.</summary>
+    [Table("clinica_ficha")]
+    public class ClinicaFicha
+    {
+        [Key, Column("id")] public int Id { get; set; }
+        [Column("paciente_id")] public int PacienteId { get; set; }
+        [Column("cmp")] public string Cmp { get; set; } = "";
+        [Column("telefono2")] public string? Telefono2 { get; set; }
+        [Column("sexo")] public string? Sexo { get; set; }
+        [Column("estado_civil")] public string? EstadoCivil { get; set; }
+        [Column("profesion")] public string? Profesion { get; set; }
+        [Column("seguro")] public string? Seguro { get; set; }
+        [Column("credencial")] public string? Credencial { get; set; }
+        [Column("responsable")] public string? Responsable { get; set; }
+        [Column("responsable_documento")] public string? ResponsableDocumento { get; set; }
+        [Column("procedencia")] public string? Procedencia { get; set; }
+        /// <summary>Kilos.</summary>
+        [Column("peso", TypeName = "numeric(5,1)")] public decimal? Peso { get; set; }
+        /// <summary>Centímetros.</summary>
+        [Column("altura")] public int? Altura { get; set; }
+        [Column("direccion")] public string? Direccion { get; set; }
+        [Column("referencia")] public string? Referencia { get; set; }
+        [Column("distrito")] public string? Distrito { get; set; }
+        [Column("ciudad")] public string? Ciudad { get; set; }
+        [Column("zona")] public string? Zona { get; set; }
+        /// <summary>Se muestra al abrir cada cita del paciente.</summary>
+        [Column("aviso")] public string? Aviso { get; set; }
+        [Column("info")] public string? Info { get; set; }
+        /// <summary>data:image/jpeg;base64,… La web la reduce antes de enviarla.</summary>
+        [Column("foto")] public string? Foto { get; set; }
+        [Column("fecha_modificacion")] public DateTime FechaModificacion { get; set; }
+        [ForeignKey(nameof(PacienteId))] public ClinicaPaciente? Paciente { get; set; }
+    }
+
+    /// <summary>Anotación del consultorio para un día de su agenda.</summary>
+    [Table("clinica_nota_dia")]
+    public class ClinicaNotaDia
+    {
+        [Key, Column("id")] public int Id { get; set; }
+        [Column("cmp")] public string Cmp { get; set; } = "";
+        [Column("fecha")] public DateOnly Fecha { get; set; }
+        [Column("texto")] public string Texto { get; set; } = "";
+    }
+
     [Table("clinica_cita")]
     public class ClinicaCita
     {

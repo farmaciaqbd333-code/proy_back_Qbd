@@ -8,7 +8,7 @@ using Proy_back_QBD.Services.AppMedico;
 namespace Proy_back_QBD.Services.Clinica
 {
     /// <summary>Horario de atención de los médicos y citas.</summary>
-    public class ClinicaCitas : ClinicaBase
+    public partial class ClinicaCitas : ClinicaBase
     {
         private const string HoraOcupada = "Esa hora ya no está disponible. Elige otra.";
 
@@ -208,7 +208,7 @@ namespace Proy_back_QBD.Services.Clinica
             return await Crear(p, req, origen, soloPublicos: false);
         }
 
-        private async Task<ClinicaPaciente> PacientePara(CitaPacienteReq req, DateOnly? nacimiento = null)
+        private async Task<ClinicaPaciente> PacientePara(CitaPacienteReq req, DateOnly? nacimiento = null, string? correo = null)
         {
             var doc = Documento(req.Documento);
             var p = await Db.ClinicaPacientes.FirstOrDefaultAsync(x => x.Documento == doc);
@@ -220,6 +220,7 @@ namespace Proy_back_QBD.Services.Clinica
                     Nombre = (Texto(req.Nombre, 200, "Nombre") ?? throw new BadRequestException("Escribe el nombre del paciente.")).ToUpperInvariant(),
                     Telefono = TelefonoOpcional(req.Telefono),
                     FechaNacimiento = nacimiento,
+                    Correo = CorreoOpcional(correo),
                     FechaCreacion = Ahora(),
                 };
                 Db.ClinicaPacientes.Add(p); // se guarda junto con la cita
@@ -280,7 +281,7 @@ namespace Proy_back_QBD.Services.Clinica
             if (req.FechaNacimiento is { } f && (f > Hoy() || f.Year < 1900)) throw new BadRequestException("Revisa la fecha de nacimiento.");
             var (tipo, valor, motivo) = (Tipo(req.Tipo), Precio(req.Valor), Texto(req.Motivo, 500, "Nota"));
             var duracion = req.DuracionMin ?? await Db.ClinicaAgendas.Where(a => a.Cmp == cmp).Select(a => (int?)a.DuracionMin).FirstOrDefaultAsync() ?? 30;
-            var p = await PacientePara(req, req.FechaNacimiento);
+            var p = await PacientePara(req, req.FechaNacimiento, req.Correo);
             await ValidarHora(cmp, p.Id, req.Fecha, req.Hora, duracion, req.SedeId, req.HoraEspecial);
             var ahora = Ahora();
             var cita = new ClinicaCita
@@ -290,6 +291,12 @@ namespace Proy_back_QBD.Services.Clinica
                 Motivo = motivo, Tipo = tipo, Valor = valor, FechaCreacion = ahora, FechaModificacion = ahora,
             };
             Db.ClinicaCitas.Add(cita);
+            if (req.Ficha != null && !await Db.ClinicaFichas.AnyAsync(x => x.PacienteId == p.Id && x.Cmp == cmp))
+            {
+                var ficha = new ClinicaFicha { Paciente = p, Cmp = cmp };
+                LlenarFicha(ficha, req.Ficha);
+                Db.ClinicaFichas.Add(ficha);
+            }
             await GuardarCita();
             return (await ACitas(Db.ClinicaCitas.Where(c => c.Id == cita.Id))).Single();
         }

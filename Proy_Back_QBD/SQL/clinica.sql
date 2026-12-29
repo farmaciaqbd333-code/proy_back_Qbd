@@ -93,6 +93,42 @@ CREATE INDEX IF NOT EXISTS idx_clinica_cita_paciente ON clinica_cita(paciente_id
 -- Dos pacientes no pueden tomar la misma hora del mismo médico
 CREATE UNIQUE INDEX IF NOT EXISTS ux_clinica_cita_hora ON clinica_cita(cmp, fecha, hora) WHERE estado <> 'CANCELADA';
 
+-- Datos del paciente que anota cada consultorio (otro médico no los ve)
+CREATE TABLE IF NOT EXISTS clinica_ficha (
+    id SERIAL PRIMARY KEY,
+    paciente_id INT NOT NULL REFERENCES clinica_paciente(id),
+    cmp VARCHAR(20) NOT NULL,
+    telefono2 VARCHAR(20) NULL,
+    sexo VARCHAR(12) NULL,
+    estado_civil VARCHAR(20) NULL,
+    profesion VARCHAR(120) NULL,
+    seguro VARCHAR(120) NULL,
+    credencial VARCHAR(60) NULL,
+    responsable VARCHAR(200) NULL,
+    responsable_documento VARCHAR(12) NULL,
+    procedencia VARCHAR(120) NULL,
+    peso NUMERIC(5,1) NULL,
+    altura INT NULL,
+    direccion VARCHAR(200) NULL,
+    referencia VARCHAR(200) NULL,
+    distrito VARCHAR(100) NULL,
+    ciudad VARCHAR(100) NULL,
+    zona VARCHAR(10) NULL,
+    aviso VARCHAR(200) NULL,
+    info VARCHAR(2000) NULL,
+    foto TEXT NULL,
+    fecha_modificacion TIMESTAMP NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_clinica_ficha ON clinica_ficha(paciente_id, cmp);
+
+CREATE TABLE IF NOT EXISTS clinica_nota_dia (
+    id SERIAL PRIMARY KEY,
+    cmp VARCHAR(20) NOT NULL,
+    fecha DATE NOT NULL,
+    texto VARCHAR(2000) NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_clinica_nota_dia ON clinica_nota_dia(cmp, fecha);
+
 CREATE TABLE IF NOT EXISTS clinica_atencion (
     id SERIAL PRIMARY KEY,
     paciente_id INT NOT NULL REFERENCES clinica_paciente(id),

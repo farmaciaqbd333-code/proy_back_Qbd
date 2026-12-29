@@ -515,10 +515,66 @@ public class ClinicaModuloTests
         await Probar(() => citas.Registrar(Ana, new CitaAgendaReq { Documento = "12345678", Nombre = "Rosa", Fecha = Manana, Hora = new(9, 0), SedeId = 1 }));
         await Probar(() => citas.Editar(Ana, 1, new CitaEditarReq { Fecha = Manana, Hora = new(9, 0), SedeId = 1 }));
         await Probar(() => citas.Bloquear(Ana, new BloqueoReq { Fecha = Manana, Bloquear = true }));
+        await Probar(() => citas.Ficha(Ana, 1));
+        await Probar(() => citas.GuardarFicha(Ana, 1, new FichaReq { Nombre = "Rosa" }));
+        await Probar(() => citas.Repetir(Ana, 1, new RepetirReq { Fechas = new() { new() { Fecha = Manana, Hora = new(9, 0) } } }));
+        await Probar(() => citas.CancelarFuturas(Ana, 1, new MotivoReq { Motivo = "x" }));
+        await Probar(() => citas.CancelarDia(Ana, new CancelarDiaReq { Fecha = Manana, Motivo = "x", Bloquear = true }));
+        await Probar(() => citas.Notas(Ana, Manana, Manana));
+        await Probar(() => citas.GuardarNota(Ana, new NotaDiaDto { Fecha = Manana, Texto = "x" }));
         await Probar(() => historias.HistoriaPropia(p));
         await Probar(() => historias.Anular(MedicoAna, 1));
         foreach (var tabla in new[] { "clinica_paciente", "clinica_asistente", "clinica_cita", "clinica_horario", "clinica_agenda", "clinica_atencion", "clinica_receta" })
             Assert.Contains(filas.Sql, q => q.Contains(tabla));
+    }
+
+    [Fact]
+    public async Task Consultorio_FichaRepetirNotasYCancelarDia()
+    {
+        var e = await Crear();
+        await e.Citas.GuardarAgenda(Ana, Agenda());
+        Task Falla(Func<Task> f) => Assert.ThrowsAsync<BadRequestException>(f);
+        const string foto = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
+        var c = await e.Citas.Registrar(Ana, new CitaAgendaReq
+        {
+            Documento = "77777771", Nombre = "Eva Luna", Telefono = "987654321", Correo = "Eva@x.com", Fecha = Manana, Hora = new(9, 0), SedeId = 1, Valor = 50, Tipo = "Control",
+            Ficha = new FichaDatos { Sexo = "Femenino", Seguro = "EsSalud", Peso = 60.25m, Altura = 160, Foto = foto },
+        });
+
+        // Ficha: la ve su consultorio, no otro médico
+        var f = await e.Citas.Ficha(Ana, c.PacienteId);
+        Assert.True(f.DatosEditables);
+        Assert.Equal(("Femenino", "EsSalud", 160, foto, "eva@x.com"), (f.Ficha.Sexo, f.Ficha.Seguro, f.Ficha.Altura, f.Ficha.Foto, f.Paciente.Correo));
+        await Assert.ThrowsAsync<NotFoundException>(() => e.Citas.Ficha(Luis, c.PacienteId));
+        FichaReq Req(FichaDatos d) => new() { Nombre = "Eva Luna Paz", Telefono = "987654322", Ficha = d };
+        f = await e.Citas.GuardarFicha(Ana, c.PacienteId, Req(new() { Aviso = "Alérgica", Foto = foto }));
+        Assert.Equal(("EVA LUNA PAZ", "Alérgica", (string?)null), (f.Paciente.Nombre, f.Ficha.Aviso, f.Ficha.Sexo));
+        foreach (var malo in new FichaDatos[] { new() { Sexo = "X" }, new() { Peso = -1 }, new() { Altura = 900 }, new() { Foto = "data:image/svg+xml;base64,AAAA" }, new() { Foto = "data:image/jpeg;base64,AAAAAAAA" }, new() { Aviso = new string('a', 201) } })
+            await Falla(() => e.Citas.GuardarFicha(Ana, c.PacienteId, Req(malo)));
+
+        // Repetir: la segunda es el mismo día y hora; la tercera cae fuera del horario
+        var semana = Manana.AddDays(7);
+        var r = await e.Citas.Repetir(Ana, c.Id, new RepetirReq { Fechas = new() { new() { Fecha = semana, Hora = new(9, 0) }, new() { Fecha = semana, Hora = new(9, 0) }, new() { Fecha = semana, Hora = new(22, 0) } } });
+        Assert.Equal((1, 2), (r.Creadas.Count, r.Omitidas.Count));
+        Assert.Equal(("RESERVADA", 50m, "Control"), (r.Creadas[0].Estado, r.Creadas[0].Valor, r.Creadas[0].Tipo));
+        await Falla(() => e.Citas.Repetir(Ana, c.Id, new RepetirReq()));
+        await Assert.ThrowsAsync<NotFoundException>(() => e.Citas.Repetir(Luis, c.Id, new RepetirReq { Fechas = new() { new() { Fecha = semana, Hora = new(9, 0) } } }));
+
+        await Falla(() => e.Citas.CancelarFuturas(Ana, c.Id, new MotivoReq()));
+        Assert.Equal(r.Creadas[0].Id, Assert.Single(await e.Citas.CancelarFuturas(Ana, c.Id, new MotivoReq { Motivo = "Viaje" })).Id);
+
+        // Nota del día
+        await e.Citas.GuardarNota(Ana, new NotaDiaDto { Fecha = Manana, Texto = " Llamar " });
+        Assert.Equal("Llamar", Assert.Single(await e.Citas.Notas(Ana, Manana, Manana)).Texto);
+        Assert.Empty(await e.Citas.Notas(Luis, Manana, Manana));
+        await e.Citas.GuardarNota(Ana, new NotaDiaDto { Fecha = Manana, Texto = "" });
+        Assert.Empty(await e.Citas.Notas(Ana, Manana, Manana));
+
+        // Cancelar el día y bloquearlo
+        await Falla(() => e.Citas.CancelarDia(Ana, new CancelarDiaReq { Fecha = Manana }));
+        Assert.DoesNotContain(Manana, (await e.Citas.Agenda(Ana)).Bloqueos);
+        Assert.Equal("CANCELADA", Assert.Single(await e.Citas.CancelarDia(Ana, new CancelarDiaReq { Fecha = Manana, Motivo = "Emergencia", Bloquear = true })).Estado);
+        Assert.Contains(Manana, (await e.Citas.Agenda(Ana)).Bloqueos);
     }
 
     [Fact]
@@ -527,7 +583,7 @@ public class ClinicaModuloTests
         var sql = Proy_back_QBD.Data.DatabaseStartupMigrator.SentenciasSql(Proy_back_QBD.Data.DatabaseStartupMigrator.LeerSqlEmbebido("clinica.sql"));
         using var ctx = Postgres(new AppMedicoTests.SinFilas());
         var tipos = ctx.Model.GetEntityTypes().Where(t => t.ClrType.Namespace == "Proy_back_QBD.Models.Clinica").ToList();
-        Assert.Equal(9, tipos.Count);
+        Assert.Equal(11, tipos.Count);
         foreach (var t in tipos)
         {
             var crear = sql.Single(s => s.StartsWith($"CREATE TABLE IF NOT EXISTS {t.GetTableName()} ("));

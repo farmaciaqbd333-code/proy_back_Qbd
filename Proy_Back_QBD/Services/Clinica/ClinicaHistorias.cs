@@ -49,7 +49,7 @@ namespace Proy_back_QBD.Services.Clinica
             return new HistoriaRes
             {
                 Paciente = APaciente(p), Alergias = p.Alergias, Antecedentes = p.Antecedentes, Atenciones = atenciones,
-                Citas = await ACitas(Db.ClinicaCitas.Where(c => c.PacienteId == p.Id && (cmp == null || c.Cmp == cmp)).OrderByDescending(c => c.Fecha).ThenByDescending(c => c.Hora).Take(100)),
+                Citas = await ACitas(Db.ClinicaCitas.Where(c => c.PacienteId == p.Id && (cmp == null || c.Cmp == cmp)).OrderByDescending(c => c.Fecha).ThenByDescending(c => c.Hora).Take(100), paraPaciente: cmp == null),
                 Recetas = await ARecetas(Db.ClinicaRecetas.Where(r => r.PacienteId == p.Id && (cmp == null || r.Cmp == cmp))),
             };
         }

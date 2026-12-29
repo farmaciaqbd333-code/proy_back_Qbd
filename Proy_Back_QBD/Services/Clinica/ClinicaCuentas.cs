@@ -218,13 +218,6 @@ namespace Proy_back_QBD.Services.Clinica
             return Sesion(p);
         }
 
-        private static string? CorreoOpcional(string? valor)
-        {
-            var c = AppMedicoReglas.Limpiar(valor)?.ToLowerInvariant();
-            if (c != null && !AppMedicoReglas.CorreoValido(c)) throw new BadRequestException("El correo no es válido.");
-            return c;
-        }
-
         /// <summary>
         /// Con código: lo comprueba. Sin código: lo envía y devuelve false. Si no hay forma de enviar correos se acepta sin confirmar,
         /// para no impedir el registro.
