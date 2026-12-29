@@ -102,6 +102,33 @@ namespace Proy_back_QBD.Services.Clinica
             return await Ficha(cmp, pacienteId);
         }
 
+        // ===================== Tipos de cita =====================
+
+        private async Task<List<TipoCitaDto>> Tipos(string cmp)
+        {
+            var propios = await Db.ClinicaTiposCita.AsNoTracking().Where(t => t.Cmp == cmp).OrderBy(t => t.Orden)
+                .Select(t => new TipoCitaDto { Nombre = t.Nombre, Valor = t.Valor, Periodos = t.Periodos, Color = t.Color }).ToListAsync();
+            return propios.Count > 0 ? propios : TiposCita.Iniciales.Select(t => new TipoCitaDto { Nombre = t.Nombre, Color = t.Color }).ToList();
+        }
+
+        /// <summary>Reemplaza los tipos del médico. Las citas ya registradas conservan el suyo.</summary>
+        public async Task<List<TipoCitaDto>> GuardarTipos(string cmp, List<TipoCitaDto> req)
+        {
+            if (req.Count is 0 or > 20) throw new BadRequestException("Deja entre 1 y 20 tipos de cita.");
+            var nuevos = req.Select((t, i) => new ClinicaTipoCita
+            {
+                Cmp = cmp, Orden = i, Valor = Precio(t.Valor),
+                Nombre = Texto(t.Nombre, 30, "Tipo de cita") ?? throw new BadRequestException("Escribe el nombre de cada tipo de cita."),
+                Periodos = t.Periodos is >= 1 and <= 8 ? t.Periodos : throw new BadRequestException("Los períodos van de 1 a 8."),
+                Color = System.Text.RegularExpressions.Regex.IsMatch(t.Color ?? "", "^#[0-9a-fA-F]{6}\\z") ? t.Color!.ToLowerInvariant() : throw new BadRequestException("Elige un color válido."),
+            }).ToList();
+            if (nuevos.Select(t => t.Nombre.ToUpperInvariant()).Distinct().Count() != nuevos.Count) throw new BadRequestException("Hay dos tipos de cita con el mismo nombre.");
+            Db.ClinicaTiposCita.RemoveRange(await Db.ClinicaTiposCita.Where(t => t.Cmp == cmp).ToListAsync());
+            Db.ClinicaTiposCita.AddRange(nuevos);
+            await Db.SaveChangesAsync();
+            return await Tipos(cmp);
+        }
+
         // ===================== Repetir y cancelar varias =====================
 
         /// <summary>Copia la cita a otras fechas. Las que no se pueden registrar se devuelven con el motivo; las demás se guardan.</summary>

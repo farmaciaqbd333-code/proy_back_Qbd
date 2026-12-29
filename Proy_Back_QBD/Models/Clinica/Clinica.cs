@@ -137,7 +137,7 @@ namespace Proy_back_QBD.Models.Clinica
         /// <summary>PACIENTE (web con cuenta), SIN CUENTA (web sin cuenta), MEDICO (médico o asistente) o QBD.</summary>
         [Column("origen")] public string Origen { get; set; } = OrigenesCita.Paciente;
         [Column("motivo")] public string? Motivo { get; set; }
-        /// <summary>Uno de <see cref="TiposCita"/>; null si no se indicó.</summary>
+        /// <summary>Nombre de uno de los tipos del médico (<see cref="ClinicaTipoCita"/>); null si no se indicó.</summary>
         [Column("tipo")] public string? Tipo { get; set; }
         /// <summary>Precio de la consulta en soles. Solo lo ven el consultorio y QBD.</summary>
         [Column("valor", TypeName = "numeric(10,2)")] public decimal? Valor { get; set; }
@@ -148,9 +148,29 @@ namespace Proy_back_QBD.Models.Clinica
         [ForeignKey(nameof(PacienteId))] public ClinicaPaciente? Paciente { get; set; }
     }
 
+    /// <summary>Tipo de cita que define cada médico: al elegirlo se llenan el valor y la duración.</summary>
+    [Table("clinica_tipo_cita")]
+    public class ClinicaTipoCita
+    {
+        [Key, Column("id")] public int Id { get; set; }
+        [Column("cmp")] public string Cmp { get; set; } = "";
+        [Column("nombre")] public string Nombre { get; set; } = "";
+        [Column("valor", TypeName = "numeric(10,2)")] public decimal? Valor { get; set; }
+        /// <summary>Cuántas veces la duración normal de la cita.</summary>
+        [Column("periodos")] public int Periodos { get; set; } = 1;
+        /// <summary>#rrggbb</summary>
+        [Column("color")] public string Color { get; set; } = "";
+        [Column("orden")] public int Orden { get; set; }
+    }
+
+    /// <summary>Los que tiene un médico mientras no guarde los suyos.</summary>
     public static class TiposCita
     {
-        public static readonly string[] Todos = { "Consulta", "Primera consulta", "Control", "Procedimiento", "Sesión", "Urgencia" };
+        public static readonly (string Nombre, string Color)[] Iniciales =
+        {
+            ("Consulta", "#0076be"), ("Primera consulta", "#7c3aed"), ("Control", "#0f9d8a"),
+            ("Procedimiento", "#d97706"), ("Sesión", "#c026d3"), ("Urgencia", "#e5484d"),
+        };
     }
 
     public static class EstadosCita

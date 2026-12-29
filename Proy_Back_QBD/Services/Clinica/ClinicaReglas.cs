@@ -8,6 +8,16 @@ namespace Proy_back_QBD.Services.Clinica
         public const int MaxDiasAdelante = 60;
         public const int MaxCitasAbiertas = 3;
         public static readonly int[] Duraciones = { 15, 20, 30, 40, 45, 60 };
+        /// <summary>De una cita: puede ocupar varios períodos de la agenda.</summary>
+        public static bool DuracionCita(int min) => min is >= 5 and <= 480 && min % 5 == 0;
+
+        /// <summary>Lo que ve en su agenda un médico que aún no guarda su horario. No se ofrece a pacientes.</summary>
+        public static List<ClinicaHorario> HorarioInicial(string cmp) => Enumerable.Range(1, 6).SelectMany(d => new[]
+        {
+            new ClinicaHorario { Cmp = cmp, DiaSemana = d, Desde = new(8, 0), Hasta = new(13, 0) },
+            new ClinicaHorario { Cmp = cmp, DiaSemana = d, Desde = new(14, 0), Hasta = new(19, 0) },
+        }).ToList();
+
         public static readonly TimeSpan Anticipacion = TimeSpan.FromMinutes(30);
         public static readonly TimeSpan EdicionAtencion = TimeSpan.FromHours(24);
 

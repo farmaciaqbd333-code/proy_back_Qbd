@@ -516,6 +516,7 @@ public class ClinicaModuloTests
         await Probar(() => citas.Editar(Ana, 1, new CitaEditarReq { Fecha = Manana, Hora = new(9, 0), SedeId = 1 }));
         await Probar(() => citas.Bloquear(Ana, new BloqueoReq { Fecha = Manana, Bloquear = true }));
         await Probar(() => citas.Ficha(Ana, 1));
+        await Probar(() => citas.GuardarTipos(Ana, new() { new() { Nombre = "Control", Color = "#000000" } }));
         await Probar(() => citas.GuardarFicha(Ana, 1, new FichaReq { Nombre = "Rosa" }));
         await Probar(() => citas.Repetir(Ana, 1, new RepetirReq { Fechas = new() { new() { Fecha = Manana, Hora = new(9, 0) } } }));
         await Probar(() => citas.CancelarFuturas(Ana, 1, new MotivoReq { Motivo = "x" }));
@@ -526,6 +527,49 @@ public class ClinicaModuloTests
         await Probar(() => historias.Anular(MedicoAna, 1));
         foreach (var tabla in new[] { "clinica_paciente", "clinica_asistente", "clinica_cita", "clinica_horario", "clinica_agenda", "clinica_atencion", "clinica_receta" })
             Assert.Contains(filas.Sql, q => q.Contains(tabla));
+    }
+
+    [Fact]
+    public async Task Consultorio_HorarioInicialTiposYAusencia()
+    {
+        var e = await Crear();
+        Task Falla(Func<Task> f) => Assert.ThrowsAsync<BadRequestException>(f);
+        var lunes = Manana;
+        while (lunes.DayOfWeek != DayOfWeek.Monday) lunes = lunes.AddDays(1);
+        CitaAgendaReq Req(int h, string? tipo = null, int? dur = null) =>
+            new() { Documento = "77777772", Nombre = "Eva Luna", Fecha = lunes, Hora = new(h, 0), Tipo = tipo, DuracionMin = dur };
+
+        // Sin guardar nada ya puede registrar en el horario inicial; los pacientes y QBD no ven esas horas
+        var a = await e.Citas.Agenda(Ana, conInicial: true);
+        Assert.True(a.PorDefecto);
+        Assert.Equal((12, 6), (a.Horario.Count, a.Tipos!.Count));
+        Assert.Empty((await e.Citas.Agenda(Ana)).Horario);
+        Assert.Empty(await e.Citas.Horas(Ana, null, lunes, 1, false));
+        Assert.Empty(await e.Citas.Horas(Ana, null, lunes, 1, true));
+        Assert.Equal(20, (await e.Citas.Horas(Ana, null, lunes, 1, false, conInicial: true)).Single().Horas.Count);
+        await e.Citas.Registrar(Ana, Req(8));
+        await Falla(() => e.Citas.Registrar(Ana, Req(13)));
+
+        // Tipos propios
+        var t = await e.Citas.GuardarTipos(Ana, new() { new() { Nombre = "Láser", Valor = 150, Periodos = 3, Color = "#AA00BB" }, new() { Nombre = "Control", Color = "#000000" } });
+        Assert.Equal(("Láser", 150m, 3, "#aa00bb"), (t[0].Nombre, t[0].Valor, t[0].Periodos, t[0].Color));
+        Assert.Equal(6, (await e.Citas.Agenda(Luis)).Tipos!.Count);
+        var c = await e.Citas.Registrar(Ana, Req(9, "Láser", 90));
+        Assert.Equal(90, c.DuracionMin);
+        await Falla(() => e.Citas.Registrar(Ana, Req(11, "Urgencia")));
+        foreach (var malo in new TipoCitaDto[] { new() { Nombre = "", Color = "#000000" }, new() { Nombre = "X", Color = "red" }, new() { Nombre = "X", Color = "#000000", Periodos = 9 }, new() { Nombre = "X", Color = "#000000", Valor = -1 } })
+            await Falla(() => e.Citas.GuardarTipos(Ana, new() { malo }));
+        await Falla(() => e.Citas.GuardarTipos(Ana, new() { new() { Nombre = "a", Color = "#000000" }, new() { Nombre = "A", Color = "#000000" } }));
+        await Falla(() => e.Citas.GuardarTipos(Ana, new()));
+        await e.Citas.GuardarTipos(Ana, new() { new() { Nombre = "Control", Color = "#000000" } });
+        Assert.Equal("Láser", (await e.Citas.Editar(Ana, c.Id, new CitaEditarReq { Tipo = "Láser" })).Tipo); // conserva el suyo
+
+        // Ausencia marcada por error
+        var fila = e.Ctx.ClinicaCitas.Single(x => x.Id == c.Id);
+        fila.Estado = EstadosCita.NoAsistio;
+        await e.Ctx.SaveChangesAsync();
+        await Falla(() => e.Citas.CambiarEstado(c.Id, null, new CitaEstadoReq { Estado = "CONFIRMADA" }));
+        Assert.Equal("CONFIRMADA", (await e.Citas.CambiarEstado(c.Id, Ana, new CitaEstadoReq { Estado = "CONFIRMADA" })).Estado);
     }
 
     [Fact]
@@ -583,7 +627,7 @@ public class ClinicaModuloTests
         var sql = Proy_back_QBD.Data.DatabaseStartupMigrator.SentenciasSql(Proy_back_QBD.Data.DatabaseStartupMigrator.LeerSqlEmbebido("clinica.sql"));
         using var ctx = Postgres(new AppMedicoTests.SinFilas());
         var tipos = ctx.Model.GetEntityTypes().Where(t => t.ClrType.Namespace == "Proy_back_QBD.Models.Clinica").ToList();
-        Assert.Equal(11, tipos.Count);
+        Assert.Equal(12, tipos.Count);
         foreach (var t in tipos)
         {
             var crear = sql.Single(s => s.StartsWith($"CREATE TABLE IF NOT EXISTS {t.GetTableName()} ("));

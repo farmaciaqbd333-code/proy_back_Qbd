@@ -16,7 +16,8 @@ namespace Proy_back_QBD.Services.Clinica
 
         // ===================== Horario =====================
 
-        public async Task<AgendaDto> Agenda(string cmp)
+        /// <param name="conInicial">El consultorio trabaja con un horario inicial hasta que guarde el suyo.</param>
+        public async Task<AgendaDto> Agenda(string cmp, bool conInicial = false)
         {
             var a = await Db.ClinicaAgendas.AsNoTracking().FirstOrDefaultAsync(x => x.Cmp == cmp);
             var hoy = Hoy();
@@ -24,8 +25,11 @@ namespace Proy_back_QBD.Services.Clinica
             {
                 Activa = a?.Activa ?? false,
                 DuracionMin = a?.DuracionMin ?? 30,
-                Horario = await Db.ClinicaHorarios.AsNoTracking().Where(h => h.Cmp == cmp).OrderBy(h => h.DiaSemana).ThenBy(h => h.Desde)
-                    .Select(h => new HorarioTramoDto { DiaSemana = h.DiaSemana, Desde = h.Desde, Hasta = h.Hasta, SedeId = h.SedeId }).ToListAsync(),
+                PorDefecto = a == null,
+                Tipos = await Tipos(cmp),
+                Horario = (a == null && conInicial ? ClinicaReglas.HorarioInicial(cmp) : await Db.ClinicaHorarios.AsNoTracking().Where(h => h.Cmp == cmp).ToListAsync())
+                    .OrderBy(h => h.DiaSemana).ThenBy(h => h.Desde)
+                    .Select(h => new HorarioTramoDto { DiaSemana = h.DiaSemana, Desde = h.Desde, Hasta = h.Hasta, SedeId = h.SedeId }).ToList(),
                 Bloqueos = await Db.ClinicaBloqueos.AsNoTracking().Where(b => b.Cmp == cmp && b.Fecha >= hoy).OrderBy(b => b.Fecha).Select(b => b.Fecha).ToListAsync(),
             };
         }
@@ -68,7 +72,7 @@ namespace Proy_back_QBD.Services.Clinica
             if (req.Bloquear && b == null) Db.ClinicaBloqueos.Add(new ClinicaBloqueo { Cmp = cmp, Fecha = req.Fecha });
             if (!req.Bloquear && b != null) Db.ClinicaBloqueos.Remove(b);
             await Db.SaveChangesAsync();
-            return await Agenda(cmp);
+            return await Agenda(cmp, conInicial: true);
         }
 
         /// <summary>Médicos que reciben reservas por la web.</summary>
@@ -106,12 +110,13 @@ namespace Proy_back_QBD.Services.Clinica
         // ===================== Horas libres =====================
 
         /// <summary>Horas libres por médico y día. <paramref name="soloPublicos"/>: solo agendas abiertas a reservas web.</summary>
-        private async Task<Dictionary<string, Dictionary<DateOnly, List<(TimeOnly Hora, int? SedeId)>>>> Libres(string? cmp, DateOnly desde, DateOnly hasta, bool soloPublicos)
+        private async Task<Dictionary<string, Dictionary<DateOnly, List<(TimeOnly Hora, int? SedeId)>>>> Libres(string? cmp, DateOnly desde, DateOnly hasta, bool soloPublicos, bool conInicial = false)
         {
             var cmps = cmp != null && !soloPublicos ? new List<string> { cmp }
                 : (await MedicosPublicos()).Select(m => m.Cmp).Where(c => cmp == null || c == cmp).ToList();
             var duraciones = await Db.ClinicaAgendas.AsNoTracking().Where(a => cmps.Contains(a.Cmp)).ToDictionaryAsync(a => a.Cmp, a => a.DuracionMin);
-            var horarios = (await Db.ClinicaHorarios.AsNoTracking().Where(h => cmps.Contains(h.Cmp)).ToListAsync()).ToLookup(h => h.Cmp);
+            var horarios = (await Db.ClinicaHorarios.AsNoTracking().Where(h => cmps.Contains(h.Cmp)).ToListAsync())
+                .Concat(conInicial ? cmps.Where(c => !duraciones.ContainsKey(c)).SelectMany(ClinicaReglas.HorarioInicial) : Enumerable.Empty<ClinicaHorario>()).ToLookup(h => h.Cmp);
             var bloqueos = (await Db.ClinicaBloqueos.AsNoTracking().Where(b => cmps.Contains(b.Cmp) && b.Fecha >= desde && b.Fecha <= hasta).ToListAsync())
                 .Select(b => (b.Cmp, b.Fecha)).ToHashSet();
             var citas = (await Db.ClinicaCitas.AsNoTracking().Where(c => cmps.Contains(c.Cmp) && c.Fecha >= desde && c.Fecha <= hasta).ToListAsync()).ToLookup(c => c.Cmp);
@@ -137,11 +142,11 @@ namespace Proy_back_QBD.Services.Clinica
         }
 
         /// <summary>Días con horas libres. Sin médico: las de todos (consulta general).</summary>
-        public async Task<List<DiaLibreRes>> Horas(string? cmp, int? sedeId, DateOnly? desde, int dias, bool soloPublicos)
+        public async Task<List<DiaLibreRes>> Horas(string? cmp, int? sedeId, DateOnly? desde, int dias, bool soloPublicos, bool conInicial = false)
         {
             var normal = AppMedicoReglas.NormalizarCmp(cmp);
             var (d, h) = Rango(desde, dias);
-            var libres = await Libres(normal.Length == 0 ? null : normal, d, h, soloPublicos);
+            var libres = await Libres(normal.Length == 0 ? null : normal, d, h, soloPublicos, conInicial);
             var res = new List<DiaLibreRes>();
             for (var f = d; f <= h; f = f.AddDays(1))
             {
@@ -231,10 +236,11 @@ namespace Proy_back_QBD.Services.Clinica
 
         // ===================== Agenda del consultorio =====================
 
-        private static string? Tipo(string? valor)
+        /// <param name="actual">El que ya tiene la cita: vale aunque el médico lo haya quitado de su lista.</param>
+        private async Task<string?> Tipo(string cmp, string? valor, string? actual = null)
         {
             var t = AppMedicoReglas.Limpiar(valor);
-            return t == null || TiposCita.Todos.Contains(t) ? t : throw new BadRequestException("Elige un tipo de cita de la lista.");
+            return t == null || t == actual || (await Tipos(cmp)).Any(x => x.Nombre == t) ? t : throw new BadRequestException("Elige un tipo de cita de la lista.");
         }
 
         private static decimal? Precio(decimal? valor) =>
@@ -248,14 +254,17 @@ namespace Proy_back_QBD.Services.Clinica
         {
             var hoy = Hoy();
             if (fecha < hoy || fecha > hoy.AddYears(1)) throw new BadRequestException("Elige una fecha de hoy en adelante, hasta un año.");
-            if (!ClinicaReglas.Duraciones.Contains(duracion)) throw new BadRequestException($"La duración debe ser {string.Join(", ", ClinicaReglas.Duraciones)} minutos.");
+            if (!ClinicaReglas.DuracionCita(duracion)) throw new BadRequestException("Revisa la duración de la cita: de 5 minutos a 8 horas.");
             if (hora.Second != 0 || hora.Hour * 60 + hora.Minute + duracion > 24 * 60) throw new BadRequestException("Revisa la hora de la cita.");
             if (sedeId != null && !await Db.Sedes.AnyAsync(s => s.Id == sedeId)) throw new BadRequestException("Elige una sede válida.");
             if (!especial)
             {
                 if (await Db.ClinicaBloqueos.AnyAsync(b => b.Cmp == cmp && b.Fecha == fecha)) throw new BadRequestException("Ese día está bloqueado. Desbloquéalo o registra la cita con hora especial.");
                 var dia = (int)fecha.DayOfWeek;
-                if (!await Db.ClinicaHorarios.AnyAsync(h => h.Cmp == cmp && h.DiaSemana == dia && h.SedeId == sedeId && h.Desde <= hora && h.Hasta > hora))
+                var atiende = await Db.ClinicaAgendas.AnyAsync(a => a.Cmp == cmp)
+                    ? await Db.ClinicaHorarios.AnyAsync(h => h.Cmp == cmp && h.DiaSemana == dia && h.SedeId == sedeId && h.Desde <= hora && h.Hasta > hora)
+                    : ClinicaReglas.HorarioInicial(cmp).Any(h => h.DiaSemana == dia && h.SedeId == sedeId && h.Desde <= hora && h.Hasta > hora);
+                if (!atiende)
                     throw new BadRequestException("Esa hora está fuera del horario de atención. Usa una hora especial.");
             }
             var delDia = await Db.ClinicaCitas.AsNoTracking()
@@ -279,7 +288,7 @@ namespace Proy_back_QBD.Services.Clinica
         {
             if (!await MedicoHabilitado(cmp)) throw new BadRequestException("El médico no tiene acceso activo al portal.");
             if (req.FechaNacimiento is { } f && (f > Hoy() || f.Year < 1900)) throw new BadRequestException("Revisa la fecha de nacimiento.");
-            var (tipo, valor, motivo) = (Tipo(req.Tipo), Precio(req.Valor), Texto(req.Motivo, 500, "Nota"));
+            var (tipo, valor, motivo) = (await Tipo(cmp, req.Tipo), Precio(req.Valor), Texto(req.Motivo, 500, "Nota"));
             var duracion = req.DuracionMin ?? await Db.ClinicaAgendas.Where(a => a.Cmp == cmp).Select(a => (int?)a.DuracionMin).FirstOrDefaultAsync() ?? 30;
             var p = await PacientePara(req, req.FechaNacimiento, req.Correo);
             await ValidarHora(cmp, p.Id, req.Fecha, req.Hora, duracion, req.SedeId, req.HoraEspecial);
@@ -306,7 +315,7 @@ namespace Proy_back_QBD.Services.Clinica
         {
             var c = await Db.ClinicaCitas.FirstOrDefaultAsync(x => x.Id == id && x.Cmp == cmp) ?? throw new NotFoundException("No se encontró la cita.");
             if (c.Estado == EstadosCita.Cancelada) throw new BadRequestException("La cita está cancelada y no se puede cambiar.");
-            var (tipo, valor, motivo) = (Tipo(req.Tipo), Precio(req.Valor), Texto(req.Motivo, 500, "Nota"));
+            var (tipo, valor, motivo) = (await Tipo(cmp, req.Tipo, c.Tipo), Precio(req.Valor), Texto(req.Motivo, 500, "Nota"));
             var mover = req.Fecha != null && req.Hora != null;
             var (fecha, hora, sede) = mover ? (req.Fecha!.Value, req.Hora!.Value, req.SedeId) : (c.Fecha, c.Hora, c.SedeId);
             var duracion = req.DuracionMin ?? c.DuracionMin;
@@ -381,7 +390,9 @@ namespace Proy_back_QBD.Services.Clinica
             var c = await Db.ClinicaCitas.FirstOrDefaultAsync(x => x.Id == id && (cmp == null || x.Cmp == cmp)) ?? throw new NotFoundException("No se encontró la cita.");
             var estado = (req.Estado ?? "").Trim().ToUpperInvariant();
             if (!EstadosCita.Todos.Contains(estado) || estado == EstadosCita.Reservada) throw new BadRequestException("Ese estado no es válido.");
-            if (!EstadosCita.Abierta(c.Estado)) throw new BadRequestException($"La cita ya está {c.Estado.ToLowerInvariant()} y no se puede cambiar.");
+            // El consultorio puede corregir una ausencia marcada por error
+            var deshacer = cmp != null && c.Estado == EstadosCita.NoAsistio && estado == EstadosCita.Confirmada;
+            if (!EstadosCita.Abierta(c.Estado) && !deshacer) throw new BadRequestException($"La cita ya está {c.Estado.ToLowerInvariant()} y no se puede cambiar.");
             if (estado is EstadosCita.Atendida or EstadosCita.NoAsistio && c.Fecha > Hoy()) throw new BadRequestException("La cita todavía no ha pasado.");
             var respuesta = Texto(req.Respuesta, 500, "Mensaje");
             if (estado == EstadosCita.Cancelada && respuesta == null) throw new BadRequestException("Escribe el motivo: el paciente lo verá.");

@@ -129,6 +129,18 @@ CREATE TABLE IF NOT EXISTS clinica_nota_dia (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ux_clinica_nota_dia ON clinica_nota_dia(cmp, fecha);
 
+-- Tipos de cita de cada médico. Sin filas = los iniciales (TiposCita)
+CREATE TABLE IF NOT EXISTS clinica_tipo_cita (
+    id SERIAL PRIMARY KEY,
+    cmp VARCHAR(20) NOT NULL,
+    nombre VARCHAR(30) NOT NULL,
+    valor NUMERIC(10,2) NULL,
+    periodos INT NOT NULL DEFAULT 1,
+    color VARCHAR(7) NOT NULL,
+    orden INT NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_clinica_tipo_cita ON clinica_tipo_cita(cmp);
+
 CREATE TABLE IF NOT EXISTS clinica_atencion (
     id SERIAL PRIMARY KEY,
     paciente_id INT NOT NULL REFERENCES clinica_paciente(id),

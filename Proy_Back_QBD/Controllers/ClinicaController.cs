@@ -142,14 +142,17 @@ namespace Proy_back_QBD.Controllers
 
         // ----- Agenda y citas -----
         [HttpGet("agenda")]
-        public async Task<IActionResult> Agenda() => Ok(await _citas.Agenda(_yo.Cmp));
+        public async Task<IActionResult> Agenda() => Ok(await _citas.Agenda(_yo.Cmp, conInicial: true));
+
+        [HttpPut("agenda/tipos")]
+        public async Task<IActionResult> GuardarTipos([FromBody] List<TipoCitaDto> req) => Ok(await _citas.GuardarTipos(_yo.Cmp, req));
 
         [HttpPut("agenda")]
         public async Task<IActionResult> GuardarAgenda([FromBody] AgendaDto req) => Ok(await _citas.GuardarAgenda(_yo.Cmp, req));
 
         [HttpGet("horas")]
         public async Task<IActionResult> Horas([FromQuery] DateOnly? desde, [FromQuery] int dias = 14) =>
-            Ok(await _citas.Horas(_yo.Cmp, null, desde, dias, soloPublicos: false));
+            Ok(await _citas.Horas(_yo.Cmp, null, desde, dias, soloPublicos: false, conInicial: true));
 
         [HttpGet("citas")]
         public async Task<IActionResult> Citas([FromQuery] DateOnly? desde, [FromQuery] DateOnly? hasta) => Ok(await _citas.Citas(_yo.Cmp, desde, hasta));

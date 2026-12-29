@@ -72,6 +72,18 @@ namespace Proy_back_QBD.Dto.Clinica
         public List<HorarioTramoDto> Horario { get; set; } = new();
         /// <summary>Días que no atiende (de hoy en adelante).</summary>
         public List<DateOnly> Bloqueos { get; set; } = new();
+        /// <summary>Solo de lectura: se guardan aparte (PUT agenda/tipos).</summary>
+        public List<TipoCitaDto>? Tipos { get; set; }
+        /// <summary>Solo de lectura. true: el médico aún no guarda su horario y se le muestra el inicial.</summary>
+        public bool PorDefecto { get; set; }
+    }
+
+    public class TipoCitaDto
+    {
+        public string? Nombre { get; set; }
+        public decimal? Valor { get; set; }
+        public int Periodos { get; set; } = 1;
+        public string? Color { get; set; }
     }
 
     public class MedicoClinicaRes
