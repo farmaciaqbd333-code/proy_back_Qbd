@@ -178,6 +178,30 @@ public class ClinicaModuloTests
     }
 
     [Fact]
+    public async Task PacientePideSuReceta_SinPreciosDelMedico_UnaVez_YSoloLaSuya()
+    {
+        var e = await Crear();
+        await e.Citas.GuardarAgenda(Ana, Agenda());
+        var p = await Paciente(e);
+        await e.Citas.Reservar(p, Pedir(Ana));
+        var r = await e.Historias.Recetar(MedicoAna, SesionAna, new RecetaReq { PacienteId = p.Id, Items = new() { new RecetaItemDto { ProductoId = 1 } } });
+
+        await Assert.ThrowsAsync<BadRequestException>(() => e.Historias.PedirPropia(p, r.Id, 1)); // sin verificar
+        await e.Cuentas.Verificar(p.Id, Ana);
+        var otro = await Paciente(e, "87654321");
+        otro.Verificado = true;
+        await Assert.ThrowsAsync<NotFoundException>(() => e.Historias.PedirPropia(otro, r.Id, 1));
+
+        Assert.Equal("PENDIENTE", (await e.Historias.PedirPropia(p, r.Id, 1)).PedidoEstado);
+        var pedido = await e.Ctx.PedidosMedico.Include(x => x.Detalles).SingleAsync();
+        Assert.Equal((0m, "CREMA A"), (pedido.Total, pedido.Detalles.Single().Producto));
+        Assert.StartsWith("PEDIDO DEL PACIENTE", pedido.Observacion);
+        Assert.Contains("987654321", pedido.Observacion);
+        await Assert.ThrowsAsync<BadRequestException>(() => e.Historias.PedirPropia(p, r.Id, 1));
+        await Assert.ThrowsAsync<BadRequestException>(() => e.Historias.Enviar(MedicoAna, SesionAna, r.Id, 1));
+    }
+
+    [Fact]
     public async Task Cuentas_DocumentoRepetido_Bloqueo_YAsistenteSinMedico()
     {
         var e = await Crear();

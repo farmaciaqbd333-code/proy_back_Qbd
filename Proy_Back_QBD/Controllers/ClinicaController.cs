@@ -78,6 +78,10 @@ namespace Proy_back_QBD.Controllers
 
         [HttpGet("historia")]
         public async Task<IActionResult> Historia() => Ok(await _historias.HistoriaPropia(await Yo()));
+
+        /// <summary>Pide a QBD que prepare una receta suya.</summary>
+        [HttpPost("recetas/{id:int}/pedir")]
+        public async Task<IActionResult> Pedir(int id, [FromQuery] int sedeId) => Ok(await _historias.PedirPropia(await Yo(), id, sedeId));
     }
 
     /// <summary>Médico (con su token del portal) y asistente. Lo clínico lo exige el servicio: solo el médico.</summary>

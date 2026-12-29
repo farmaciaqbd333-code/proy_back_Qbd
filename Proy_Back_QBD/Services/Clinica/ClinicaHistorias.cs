@@ -191,21 +191,43 @@ namespace Proy_back_QBD.Services.Clinica
         {
             var r = await RecetaDe(quien, id);
             if (r.Anulada) throw new BadRequestException("La receta está anulada.");
-            if (await PedidoVigente(r)) throw new BadRequestException("La receta ya se envió a QBD.");
             var p = await Db.ClinicaPacientes.AsNoTracking().FirstAsync(x => x.Id == r.PacienteId);
+            return await CrearPedido(r, p, sesion, sedeId, delPaciente: false);
+        }
+
+        /// <summary>
+        /// El propio paciente pide que QBD prepare su receta. Va por el mismo camino que el envío del médico, pero sin
+        /// precios (la lista del médico no es la del paciente) y avisando al personal que coordine con el paciente.
+        /// </summary>
+        public async Task<RecetaRes> PedirPropia(ClinicaPaciente p, int id, int sedeId)
+        {
+            if (!p.Verificado) throw new BadRequestException("Para pedir tu receta primero muestra tu documento en tu consulta o en una sede de QBD.");
+            var r = await Db.ClinicaRecetas.Include(x => x.Items).FirstOrDefaultAsync(x => x.Id == id && x.PacienteId == p.Id)
+                ?? throw new NotFoundException("No se encontró la receta.");
+            if (r.Anulada) throw new BadRequestException("Tu médico anuló esa receta. Consulta con él.");
+            var acceso = await Db.MedicoAccesos.AsNoTracking().FirstOrDefaultAsync(a => a.Cmp == r.Cmp && a.Activo);
+            if (acceso == null || await Medico(r.Cmp) == null)
+                throw new BadRequestException("No se puede pedir esta receta por la web. Escribe a QBD y te ayudamos.");
+            return await CrearPedido(r, p, new SesionMedico(acceso.Id, acceso.VersionToken), sedeId, delPaciente: true);
+        }
+
+        private async Task<RecetaRes> CrearPedido(ClinicaReceta r, ClinicaPaciente p, SesionMedico sesion, int sedeId, bool delPaciente)
+        {
+            if (await PedidoVigente(r)) throw new BadRequestException("La receta ya se envió a QBD.");
+            var aviso = delPaciente ? $"PEDIDO DEL PACIENTE por la web: coordinar precio y entrega con {p.Nombre}, cel. {p.Telefono}. " : "";
             var pedido = await _medicos.CrearPedido(sesion, new PedidoMedicoCreateReq
             {
                 SedeId = sedeId, PacienteNombre = p.Nombre, PacienteDni = p.Documento,
-                Observacion = Corta($"Receta N° {r.Id}. {r.Indicaciones}".Trim(), 1000),
+                Observacion = Corta($"{aviso}Receta N° {r.Id}. {r.Indicaciones}".Trim(), 1000),
                 Items = r.Items.OrderBy(i => i.Id).Select(i => new PedidoMedicoItemReq
                 {
-                    ProductoId = i.ListaPrecioId ?? 0, FormulaManual = i.ListaPrecioId == null ? i.Descripcion : null,
+                    ProductoId = i.ListaPrecioId ?? 0, FormulaManual = delPaciente || i.ListaPrecioId == null ? i.Descripcion : null,
                     Cantidad = i.Cantidad, Observacion = Corta(Detalle(i), 500),
                 }).ToList(),
             });
             r.PedidoMedicoId = pedido.Id;
             await Db.SaveChangesAsync();
-            return (await ARecetas(Db.ClinicaRecetas.Where(x => x.Id == id))).Single();
+            return (await ARecetas(Db.ClinicaRecetas.Where(x => x.Id == r.Id))).Single();
         }
 
         private static string Corta(string t, int n) => t.Length <= n ? t : t[..(n - 1)] + "…";
