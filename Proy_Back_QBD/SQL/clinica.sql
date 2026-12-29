@@ -79,10 +79,15 @@ CREATE TABLE IF NOT EXISTS clinica_cita (
     es_general BOOLEAN NOT NULL DEFAULT FALSE,
     origen VARCHAR(10) NOT NULL DEFAULT 'PACIENTE',
     motivo VARCHAR(500) NULL,
+    tipo VARCHAR(30) NULL,
+    valor NUMERIC(10,2) NULL,
     respuesta VARCHAR(500) NULL,
     fecha_creacion TIMESTAMP NOT NULL DEFAULT NOW(),
     fecha_modificacion TIMESTAMP NOT NULL DEFAULT NOW()
 );
+-- Tablas creadas antes de la agenda por horas
+ALTER TABLE clinica_cita ADD COLUMN IF NOT EXISTS tipo VARCHAR(30) NULL;
+ALTER TABLE clinica_cita ADD COLUMN IF NOT EXISTS valor NUMERIC(10,2) NULL;
 CREATE INDEX IF NOT EXISTS idx_clinica_cita_fecha ON clinica_cita(fecha, cmp);
 CREATE INDEX IF NOT EXISTS idx_clinica_cita_paciente ON clinica_cita(paciente_id);
 -- Dos pacientes no pueden tomar la misma hora del mismo médico

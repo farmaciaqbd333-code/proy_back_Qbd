@@ -221,6 +221,7 @@ namespace Proy_back_QBD.DependencyInjection
             });
             services.AddHttpClient(CorreoResend.Cliente, c => c.Timeout = TimeSpan.FromSeconds(20));
             services.AddSingleton<ICorreo, CorreoResend>();
+            services.AddSingleton<Proy_back_QBD.Services.Clinica.CodigosCorreo>();
 
             services.AddSingleton<ILimiteConsultas>(_ => new LimiteConsultasPorMinuto(20));
 

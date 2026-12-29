@@ -59,6 +59,18 @@ namespace Proy_back_QBD.Services.Clinica
             return await Agenda(cmp);
         }
 
+        /// <summary>Bloquea o abre un día completo. Las citas ya reservadas se mantienen.</summary>
+        public async Task<AgendaDto> Bloquear(string cmp, BloqueoReq req)
+        {
+            if (req.Fecha < Hoy()) throw new BadRequestException("Ese día ya pasó.");
+            if (req.Fecha > Hoy().AddYears(2)) throw new BadRequestException("Elige una fecha más cercana.");
+            var b = await Db.ClinicaBloqueos.FirstOrDefaultAsync(x => x.Cmp == cmp && x.Fecha == req.Fecha);
+            if (req.Bloquear && b == null) Db.ClinicaBloqueos.Add(new ClinicaBloqueo { Cmp = cmp, Fecha = req.Fecha });
+            if (!req.Bloquear && b != null) Db.ClinicaBloqueos.Remove(b);
+            await Db.SaveChangesAsync();
+            return await Agenda(cmp);
+        }
+
         /// <summary>Médicos que reciben reservas por la web.</summary>
         public async Task<List<MedicoClinicaRes>> MedicosPublicos()
         {
@@ -192,6 +204,12 @@ namespace Proy_back_QBD.Services.Clinica
         /// <summary>El consultorio o QBD reserva para un paciente; si no existe lo registra (sin cuenta web).</summary>
         public async Task<CitaRes> ReservarPara(CitaPacienteReq req, string origen)
         {
+            var p = await PacientePara(req);
+            return await Crear(p, req, origen, soloPublicos: false);
+        }
+
+        private async Task<ClinicaPaciente> PacientePara(CitaPacienteReq req, DateOnly? nacimiento = null)
+        {
             var doc = Documento(req.Documento);
             var p = await Db.ClinicaPacientes.FirstOrDefaultAsync(x => x.Documento == doc);
             if (p == null)
@@ -201,12 +219,100 @@ namespace Proy_back_QBD.Services.Clinica
                     Documento = doc,
                     Nombre = (Texto(req.Nombre, 200, "Nombre") ?? throw new BadRequestException("Escribe el nombre del paciente.")).ToUpperInvariant(),
                     Telefono = TelefonoOpcional(req.Telefono),
+                    FechaNacimiento = nacimiento,
                     FechaCreacion = Ahora(),
                 };
                 Db.ClinicaPacientes.Add(p); // se guarda junto con la cita
             }
             else p.Telefono ??= TelefonoOpcional(req.Telefono);
-            return await Crear(p, req, origen, soloPublicos: false);
+            return p;
+        }
+
+        // ===================== Agenda del consultorio =====================
+
+        private static string? Tipo(string? valor)
+        {
+            var t = AppMedicoReglas.Limpiar(valor);
+            return t == null || TiposCita.Todos.Contains(t) ? t : throw new BadRequestException("Elige un tipo de cita de la lista.");
+        }
+
+        private static decimal? Precio(decimal? valor) =>
+            valor is < 0 or > 99999 ? throw new BadRequestException("Revisa el valor de la cita.") : valor is { } v ? Math.Round(v, 2) : null;
+
+        /// <summary>
+        /// El consultorio puede usar cualquier hora de hoy en adelante mientras no se cruce con otra cita suya ni del paciente.
+        /// Fuera de su horario, o en un día bloqueado, solo si lo pide a propósito (<paramref name="especial"/>).
+        /// </summary>
+        private async Task ValidarHora(string cmp, int pacienteId, DateOnly fecha, TimeOnly hora, int duracion, int? sedeId, bool especial, int citaId = 0)
+        {
+            var hoy = Hoy();
+            if (fecha < hoy || fecha > hoy.AddYears(1)) throw new BadRequestException("Elige una fecha de hoy en adelante, hasta un año.");
+            if (!ClinicaReglas.Duraciones.Contains(duracion)) throw new BadRequestException($"La duración debe ser {string.Join(", ", ClinicaReglas.Duraciones)} minutos.");
+            if (hora.Second != 0 || hora.Hour * 60 + hora.Minute + duracion > 24 * 60) throw new BadRequestException("Revisa la hora de la cita.");
+            if (sedeId != null && !await Db.Sedes.AnyAsync(s => s.Id == sedeId)) throw new BadRequestException("Elige una sede válida.");
+            if (!especial)
+            {
+                if (await Db.ClinicaBloqueos.AnyAsync(b => b.Cmp == cmp && b.Fecha == fecha)) throw new BadRequestException("Ese día está bloqueado. Desbloquéalo o registra la cita con hora especial.");
+                var dia = (int)fecha.DayOfWeek;
+                if (!await Db.ClinicaHorarios.AnyAsync(h => h.Cmp == cmp && h.DiaSemana == dia && h.SedeId == sedeId && h.Desde <= hora && h.Hasta > hora))
+                    throw new BadRequestException("Esa hora está fuera del horario de atención. Usa una hora especial.");
+            }
+            var delDia = await Db.ClinicaCitas.AsNoTracking()
+                .Where(c => c.Fecha == fecha && c.Id != citaId && c.Estado != EstadosCita.Cancelada && (c.Cmp == cmp || c.PacienteId == pacienteId)).ToListAsync();
+            var cruzadas = delDia.Where(c => ClinicaReglas.SeCruzan(hora, duracion, c.Hora, c.DuracionMin)).ToList();
+            if (cruzadas.Any(c => c.Cmp == cmp)) throw new BadRequestException("Se cruza con otra cita de la agenda. Elige otra hora o una duración menor.");
+            if (cruzadas.Count > 0) throw new BadRequestException("El paciente ya tiene una cita a esa hora.");
+        }
+
+        private async Task GuardarCita()
+        {
+            try { await Db.SaveChangesAsync(); }
+            catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: "23505", ConstraintName: "ux_clinica_cita_hora" })
+            {
+                throw new BadRequestException(HoraOcupada); // otro la tomó en el mismo instante
+            }
+        }
+
+        /// <summary>Registra una cita desde la agenda del médico; si el paciente no existe lo crea (sin cuenta web).</summary>
+        public async Task<CitaRes> Registrar(string cmp, CitaAgendaReq req)
+        {
+            if (!await MedicoHabilitado(cmp)) throw new BadRequestException("El médico no tiene acceso activo al portal.");
+            if (req.FechaNacimiento is { } f && (f > Hoy() || f.Year < 1900)) throw new BadRequestException("Revisa la fecha de nacimiento.");
+            var (tipo, valor, motivo) = (Tipo(req.Tipo), Precio(req.Valor), Texto(req.Motivo, 500, "Nota"));
+            var duracion = req.DuracionMin ?? await Db.ClinicaAgendas.Where(a => a.Cmp == cmp).Select(a => (int?)a.DuracionMin).FirstOrDefaultAsync() ?? 30;
+            var p = await PacientePara(req, req.FechaNacimiento);
+            await ValidarHora(cmp, p.Id, req.Fecha, req.Hora, duracion, req.SedeId, req.HoraEspecial);
+            var ahora = Ahora();
+            var cita = new ClinicaCita
+            {
+                Paciente = p, Cmp = cmp, SedeId = req.SedeId, Fecha = req.Fecha, Hora = req.Hora, DuracionMin = duracion,
+                Estado = req.PorConfirmar ? EstadosCita.Reservada : EstadosCita.Confirmada, Origen = OrigenesCita.Medico,
+                Motivo = motivo, Tipo = tipo, Valor = valor, FechaCreacion = ahora, FechaModificacion = ahora,
+            };
+            Db.ClinicaCitas.Add(cita);
+            await GuardarCita();
+            return (await ACitas(Db.ClinicaCitas.Where(c => c.Id == cita.Id))).Single();
+        }
+
+        /// <summary>Corrige los datos de una cita o la mueve. Solo se mueve si sigue pendiente.</summary>
+        public async Task<CitaRes> Editar(string cmp, int id, CitaEditarReq req)
+        {
+            var c = await Db.ClinicaCitas.FirstOrDefaultAsync(x => x.Id == id && x.Cmp == cmp) ?? throw new NotFoundException("No se encontró la cita.");
+            if (c.Estado == EstadosCita.Cancelada) throw new BadRequestException("La cita está cancelada y no se puede cambiar.");
+            var (tipo, valor, motivo) = (Tipo(req.Tipo), Precio(req.Valor), Texto(req.Motivo, 500, "Nota"));
+            var mover = req.Fecha != null && req.Hora != null;
+            var (fecha, hora, sede) = mover ? (req.Fecha!.Value, req.Hora!.Value, req.SedeId) : (c.Fecha, c.Hora, c.SedeId);
+            var duracion = req.DuracionMin ?? c.DuracionMin;
+            if (mover || duracion != c.DuracionMin)
+            {
+                if (!EstadosCita.Abierta(c.Estado)) throw new BadRequestException($"La cita ya está {c.Estado.ToLowerInvariant()} y no se puede mover.");
+                await ValidarHora(cmp, c.PacienteId, fecha, hora, duracion, sede, req.HoraEspecial || !mover, c.Id);
+            }
+            (c.Fecha, c.Hora, c.SedeId, c.DuracionMin) = (fecha, hora, sede, duracion);
+            (c.Tipo, c.Valor, c.Motivo) = (tipo, valor, motivo);
+            c.FechaModificacion = Ahora();
+            await GuardarCita();
+            return (await ACitas(Db.ClinicaCitas.Where(x => x.Id == id))).Single();
         }
 
         private async Task<CitaRes> Crear(ClinicaPaciente p, CitaCrearReq req, string origen, bool soloPublicos)
@@ -239,11 +345,7 @@ namespace Proy_back_QBD.Services.Clinica
                 EsGeneral = general, Origen = origen, Motivo = motivo, FechaCreacion = ahora, FechaModificacion = ahora,
             };
             Db.ClinicaCitas.Add(cita);
-            try { await Db.SaveChangesAsync(); }
-            catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: "23505", ConstraintName: "ux_clinica_cita_hora" })
-            {
-                throw new BadRequestException(HoraOcupada); // otro paciente la tomó en el mismo instante
-            }
+            await GuardarCita();
             return (await ACitas(Db.ClinicaCitas.Where(c => c.Id == cita.Id))).Single();
         }
 
@@ -264,7 +366,7 @@ namespace Proy_back_QBD.Services.Clinica
         /// <summary>Sin documento verificado solo ve las citas que él mismo reservó.</summary>
         public Task<List<CitaRes>> CitasDe(ClinicaPaciente p) => ACitas(Db.ClinicaCitas
             .Where(c => c.PacienteId == p.Id && (p.Verificado || c.Origen == OrigenesCita.Paciente))
-            .OrderByDescending(c => c.Fecha).ThenByDescending(c => c.Hora).Take(200));
+            .OrderByDescending(c => c.Fecha).ThenByDescending(c => c.Hora).Take(200), paraPaciente: true);
 
         /// <summary>Cambia el estado. <paramref name="cmp"/> null = personal de QBD.</summary>
         public async Task<CitaRes> CambiarEstado(int id, string? cmp, CitaEstadoReq req)
@@ -292,7 +394,7 @@ namespace Proy_back_QBD.Services.Clinica
             c.Respuesta = "Cancelada por el paciente.";
             c.FechaModificacion = Ahora();
             await Db.SaveChangesAsync();
-            return (await ACitas(Db.ClinicaCitas.Where(x => x.Id == id))).Single();
+            return (await ACitas(Db.ClinicaCitas.Where(x => x.Id == id), paraPaciente: true)).Single();
         }
 
         /// <summary>Nombre de un paciente ya registrado, para reservarle sin volver a escribirlo. null si no existe.</summary>

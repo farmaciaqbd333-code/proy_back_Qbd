@@ -17,8 +17,10 @@ namespace Proy_back_QBD.Services.Clinica
         private readonly string _secreto;
 
         private readonly ICorreo? _correo;
+        private readonly CodigosCorreo _codigos;
 
-        public ClinicaCuentas(ApiContext db, IOptions<JwtOptions> jwt, ICorreo? correo = null) : base(db) => (_secreto, _correo) = (jwt.Value.Secret, correo);
+        public ClinicaCuentas(ApiContext db, IOptions<JwtOptions> jwt, ICorreo? correo = null, CodigosCorreo? codigos = null) : base(db) =>
+            (_secreto, _correo, _codigos) = (jwt.Value.Secret, correo, codigos ?? new CodigosCorreo());
 
         // ===================== Sesiones =====================
 
@@ -183,7 +185,8 @@ namespace Proy_back_QBD.Services.Clinica
 
         // ===================== Paciente =====================
 
-        public async Task<ClinicaSesionRes> Registrar(PacienteRegistroReq req)
+        /// <summary>Crea la cuenta. null = falta confirmar el correo: se envió el código y no se guardó nada.</summary>
+        public async Task<ClinicaSesionRes?> Registrar(PacienteRegistroReq req)
         {
             var doc = Documento(req.Documento);
             var nombre = Texto(req.Nombre, 200, "Nombre") ?? throw new BadRequestException("Escribe tu nombre completo.");
@@ -196,6 +199,7 @@ namespace Proy_back_QBD.Services.Clinica
             var p = await Db.ClinicaPacientes.FirstOrDefaultAsync(x => x.Documento == doc);
             if (p?.ContrasenaHash != null)
                 throw new BadRequestException("Ese documento ya tiene una cuenta. Ingresa con tu contraseña o pide a QBD que la restablezca.");
+            if (correo != null && !CorreoConfirmado(doc, correo, req.Codigo)) return null;
             if (p == null)
             {
                 p = new ClinicaPaciente { Documento = doc, Nombre = nombre.ToUpperInvariant(), FechaCreacion = Ahora() };
@@ -221,10 +225,44 @@ namespace Proy_back_QBD.Services.Clinica
             return c;
         }
 
-        public async Task<PacientePerfilRes> EditarPaciente(ClinicaPaciente p, PacienteEditarReq req)
+        /// <summary>
+        /// Con código: lo comprueba. Sin código: lo envía y devuelve false. Si no hay forma de enviar correos se acepta sin confirmar,
+        /// para no impedir el registro.
+        /// </summary>
+        private bool CorreoConfirmado(string documento, string correo, string? codigo)
         {
-            p.Telefono = TelefonoOpcional(req.Telefono) ?? throw new BadRequestException("El celular no puede quedar vacío.");
-            p.Correo = CorreoOpcional(req.Correo);
+            if (_correo is not { EstaConfigurado: true }) return true;
+            var ahora = DateTime.UtcNow;
+            if (!string.IsNullOrWhiteSpace(codigo))
+                return _codigos.Usar(documento, correo, codigo, ahora) ? true : throw new BadRequestException("El código no es correcto o ya venció. Revísalo o pide otro.");
+
+            if (!_codigos.PuedePedir(documento, ahora)) throw new BadRequestException("Pediste muchos códigos hoy. Intenta mañana o continúa sin correo.");
+            var nuevo = CodigosCorreo.Generar();
+            var enviado = _correo.Enviar($"codigo-{correo}", correo, "Tu código para confirmar tu correo",
+                $"""
+                <div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;color:#12324a;line-height:1.5">
+                <h2 style="color:#01568b">Confirma tu correo</h2>
+                <p>Escribe este código en la página de QBD Farmacia Magistral:</p>
+                <p style="margin:24px 0;font-size:34px;font-weight:bold;letter-spacing:8px;color:#0076be">{nuevo}</p>
+                <p>Vence en 15 minutos. No lo compartas con nadie.</p>
+                <p style="color:#5b7486;font-size:13px">Si no lo pediste, ignora este correo.</p>
+                </div>
+                """,
+                $"Tu código para confirmar tu correo en QBD Farmacia Magistral es: {nuevo}\n\nVence en 15 minutos. No lo compartas con nadie. Si no lo pediste, ignora este correo.");
+            if (enviado) _codigos.Guardar(documento, correo, nuevo, ahora);
+            else if (!_codigos.HayVigente(documento, correo, ahora))
+                throw new BadRequestException("Ya enviamos códigos a ese correo hace poco. Espera unos minutos y vuelve a intentarlo.");
+            return false;
+        }
+
+        /// <summary>null = el correo cambió y falta confirmarlo: se envió el código y no se guardó nada.</summary>
+        public async Task<PacientePerfilRes?> EditarPaciente(ClinicaPaciente p, PacienteEditarReq req)
+        {
+            var telefono = TelefonoOpcional(req.Telefono) ?? throw new BadRequestException("El celular no puede quedar vacío.");
+            var correo = CorreoOpcional(req.Correo);
+            if (correo != null && correo != p.Correo && !CorreoConfirmado(p.Documento, correo, req.Codigo)) return null;
+            p.Telefono = telefono;
+            p.Correo = correo;
             await Db.SaveChangesAsync();
             return Perfil(p);
         }

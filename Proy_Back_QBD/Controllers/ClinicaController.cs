@@ -41,7 +41,7 @@ namespace Proy_back_QBD.Controllers
         public async Task<IActionResult> Reservar([FromBody] CitaSinCuentaReq req) { Limitar("cita"); return Ok(await _citas.ReservarSinCuenta(req)); }
 
         [HttpPost("paciente/registro")]
-        public async Task<IActionResult> Registro([FromBody] PacienteRegistroReq req) { Limitar("registro"); return Ok(await _cuentas.Registrar(req)); }
+        public async Task<IActionResult> Registro([FromBody] PacienteRegistroReq req) { Limitar("registro"); return await _cuentas.Registrar(req) is { } s ? Ok(s) : Accepted(new { confirmarCorreo = true }); }
 
         [HttpPost("paciente/login")]
         public async Task<IActionResult> LoginPaciente([FromBody] ClinicaLoginReq req) { Limitar("login", req.Documento); return Ok(await _cuentas.LoginPaciente(req)); }
@@ -73,7 +73,8 @@ namespace Proy_back_QBD.Controllers
         public async Task<IActionResult> Perfil() => Ok(ClinicaCuentas.Perfil(await Yo()));
 
         [HttpPut("perfil")]
-        public async Task<IActionResult> Editar([FromBody] PacienteEditarReq req) => Ok(await _cuentas.EditarPaciente(await Yo(), req));
+        public async Task<IActionResult> Editar([FromBody] PacienteEditarReq req) =>
+            await _cuentas.EditarPaciente(await Yo(), req) is { } p ? Ok(p) : Accepted(new { confirmarCorreo = true });
 
         [HttpPost("contrasena")]
         public async Task<IActionResult> Contrasena([FromBody] ClinicaClaveReq req) => Ok(await _cuentas.CambiarClavePaciente(await Yo(), req));
@@ -154,11 +155,14 @@ namespace Proy_back_QBD.Controllers
         public async Task<IActionResult> Citas([FromQuery] DateOnly? desde, [FromQuery] DateOnly? hasta) => Ok(await _citas.Citas(_yo.Cmp, desde, hasta));
 
         [HttpPost("citas")]
-        public async Task<IActionResult> Reservar([FromBody] CitaPacienteReq req)
-        {
-            req.Cmp = _yo.Cmp;
-            return Ok(await _citas.ReservarPara(req, OrigenesCita.Medico));
-        }
+        public async Task<IActionResult> Reservar([FromBody] CitaAgendaReq req) => Ok(await _citas.Registrar(_yo.Cmp, req));
+
+        /// <summary>Datos de la cita, y fecha y hora si se mueve.</summary>
+        [HttpPut("citas/{id:int}")]
+        public async Task<IActionResult> EditarCita(int id, [FromBody] CitaEditarReq req) => Ok(await _citas.Editar(_yo.Cmp, id, req));
+
+        [HttpPost("agenda/bloqueo")]
+        public async Task<IActionResult> Bloquear([FromBody] BloqueoReq req) => Ok(await _citas.Bloquear(_yo.Cmp, req));
 
         [HttpPatch("citas/{id:int}")]
         public async Task<IActionResult> Estado(int id, [FromBody] CitaEstadoReq req) => Ok(await _citas.CambiarEstado(id, _yo.Cmp, req));

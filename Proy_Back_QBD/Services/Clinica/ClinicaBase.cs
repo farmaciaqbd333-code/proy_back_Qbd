@@ -88,14 +88,14 @@ namespace Proy_back_QBD.Services.Clinica
             FechaNacimiento = p.FechaNacimiento, Verificado = p.Verificado, TieneCuenta = p.ContrasenaHash != null, Activo = p.Activo,
         };
 
-        protected async Task<List<CitaRes>> ACitas(IQueryable<ClinicaCita> query)
+        protected async Task<List<CitaRes>> ACitas(IQueryable<ClinicaCita> query, bool paraPaciente = false)
         {
             var res = new List<CitaRes>();
             foreach (var c in await query.AsNoTracking().Include(c => c.Paciente).ToListAsync())
                 res.Add(new CitaRes
                 {
                     Id = c.Id, Fecha = c.Fecha, Hora = c.Hora, DuracionMin = c.DuracionMin, Estado = c.Estado, EsGeneral = c.EsGeneral,
-                    Origen = c.Origen, Motivo = c.Motivo, Respuesta = c.Respuesta, SedeId = c.SedeId, Lugar = await Lugar(c.SedeId),
+                    Origen = c.Origen, Motivo = c.Motivo, Tipo = c.Tipo, Valor = paraPaciente ? null : c.Valor, Respuesta = c.Respuesta, SedeId = c.SedeId, Lugar = await Lugar(c.SedeId),
                     Cmp = c.Cmp, Medico = await NombreMedico(c.Cmp), Especialidad = (await Medico(c.Cmp))?.Especialidad,
                     PacienteId = c.PacienteId, Paciente = c.Paciente?.Nombre ?? "", Documento = c.Paciente?.Documento ?? "",
                     Telefono = c.Paciente?.Telefono, PacienteVerificado = c.Paciente?.Verificado ?? false,

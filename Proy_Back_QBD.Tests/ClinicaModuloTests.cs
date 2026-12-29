@@ -249,7 +249,79 @@ public class ClinicaModuloTests
         public bool EstaConfigurado { get; init; } = true;
         public string Web => "https://web.test";
         public List<(string Para, string Html, string Texto)> Enviados { get; } = new();
-        public void Enviar(string clave, string para, string asunto, string html, string texto) => Enviados.Add((para, html, texto));
+        public bool Permitido { get; set; } = true;
+        public bool Enviar(string clave, string para, string asunto, string html, string texto)
+        {
+            if (Permitido) Enviados.Add((para, html, texto));
+            return Permitido;
+        }
+        public string UltimoCodigo => System.Text.RegularExpressions.Regex.Match(Enviados[^1].Texto, "\\d{6}").Value;
+    }
+
+    [Fact]
+    public async Task Correo_SeConfirmaConCodigo_AlRegistrarseYAlCambiarlo()
+    {
+        var e = await Crear();
+        var jwt = Options.Create(new JwtOptions { Secret = "clave-de-pruebas-de-al-menos-32-caracteres!!" });
+        var correo = new CorreoFalso();
+        var codigos = new CodigosCorreo();
+        // Cada petición crea su propio servicio; los códigos son compartidos
+        ClinicaCuentas Cuentas() => new(e.Ctx, jwt, correo, codigos);
+        PacienteRegistroReq Req(string? codigo = null, string? mail = "Rosa@Correo.com", string doc = "12345678") =>
+            new() { Documento = doc, Nombre = "Rosa Quispe", Telefono = "987654321", Contrasena = "secreta1", Acepta = true, Correo = mail, Codigo = codigo };
+
+        // Sin código: solo se envía, no se crea nada
+        Assert.Null(await Cuentas().Registrar(Req()));
+        Assert.Equal("rosa@correo.com", Assert.Single(correo.Enviados).Para);
+        Assert.Empty(await e.Ctx.ClinicaPacientes.ToListAsync());
+
+        // Pedirlo de nuevo enseguida no envía otro y el anterior sigue valiendo; otro documento no puede usarlo
+        correo.Permitido = false;
+        Assert.Null(await Cuentas().Registrar(Req()));
+        await Assert.ThrowsAsync<BadRequestException>(() => Cuentas().Registrar(Req(doc: "87654321")));
+        await Assert.ThrowsAsync<BadRequestException>(() => Cuentas().Registrar(Req(correo.UltimoCodigo, doc: "87654321")));
+        await Assert.ThrowsAsync<BadRequestException>(() => Cuentas().Registrar(Req(correo.UltimoCodigo, "otro@correo.com")));
+        await Assert.ThrowsAsync<BadRequestException>(() => Cuentas().Registrar(Req("abc")));
+        Assert.Empty(await e.Ctx.ClinicaPacientes.ToListAsync());
+
+        var s = await Cuentas().Registrar(Req(correo.UltimoCodigo));
+        Assert.Equal("rosa@correo.com", s!.Paciente!.Correo);
+        var p = await e.Ctx.ClinicaPacientes.SingleAsync();
+
+        // Mi cuenta: el celular solo no pide código; un correo nuevo sí, y no guarda nada hasta confirmarlo
+        correo.Permitido = true;
+        Assert.NotNull(await Cuentas().EditarPaciente(p, new PacienteEditarReq { Telefono = "911111111", Correo = "rosa@correo.com" }));
+        Assert.Single(correo.Enviados);
+        Assert.Null(await Cuentas().EditarPaciente(p, new PacienteEditarReq { Telefono = "922222222", Correo = "nuevo@correo.com" }));
+        Assert.Equal(("911111111", "rosa@correo.com"), (p.Telefono, p.Correo));
+        var cambio = await Cuentas().EditarPaciente(p, new PacienteEditarReq { Telefono = "922222222", Correo = "nuevo@correo.com", Codigo = correo.UltimoCodigo });
+        Assert.Equal(("922222222", "nuevo@correo.com"), (cambio!.Telefono, cambio.Correo));
+
+        // Sin correo no hay nada que confirmar; y si no se pueden enviar correos, no se impide el registro
+        Assert.NotNull(await Cuentas().Registrar(Req(mail: null, doc: "11111111")));
+        Assert.NotNull(await new ClinicaCuentas(e.Ctx, jwt, new CorreoFalso { EstaConfigurado = false }).Registrar(Req(doc: "22222222")));
+    }
+
+    [Fact]
+    public void CodigosCorreo_VencenSeAnulanYSirvenUnaVez()
+    {
+        var c = new CodigosCorreo();
+        var t = DateTime.UtcNow;
+        c.Guardar("1", "a@b.com", "012345", t);
+        Assert.False(c.Usar("1", "a@b.com", "012345", t.AddMinutes(16)));
+        Assert.True(c.Usar("1", "a@b.com", " 012345 ", t.AddMinutes(14)));
+        Assert.False(c.Usar("1", "a@b.com", "012345", t.AddMinutes(14)));
+
+        c.Guardar("1", "a@b.com", "012345", t);
+        for (var i = 0; i < CodigosCorreo.MaxIntentos; i++) Assert.False(c.Usar("1", "a@b.com", "999999", t));
+        Assert.False(c.Usar("1", "a@b.com", "012345", t));
+        Assert.False(c.HayVigente("1", "a@b.com", t));
+        Assert.Matches("^\\d{6}$", CodigosCorreo.Generar());
+
+        for (var i = 0; i < CodigosCorreo.MaxPorDocumento; i++) { Assert.True(c.PuedePedir("9", t)); c.Guardar("9", $"x{i}@b.com", "111111", t); }
+        Assert.False(c.PuedePedir("9", t));
+        Assert.True(c.PuedePedir("8", t));
+        Assert.True(c.PuedePedir("9", t.AddHours(25)));
     }
 
     [Fact]
@@ -357,6 +429,54 @@ public class ClinicaModuloTests
         Assert.Single(await e.Citas.CitasDe(p));
     }
 
+    [Fact]
+    public async Task AgendaDelConsultorio_RegistraMueveYBloquea()
+    {
+        var e = await Crear();
+        await e.Citas.GuardarAgenda(Ana, Agenda()); // 9 a 10, cada 30 min
+        CitaAgendaReq Req(string doc, int h, int m, bool especial = false, int? dur = null) =>
+            new() { Documento = doc, Nombre = "Eva Luna", Telefono = "987654321", FechaNacimiento = new(1990, 5, 2), Fecha = Manana, Hora = new(h, m), SedeId = 1, HoraEspecial = especial, DuracionMin = dur, Tipo = "Control", Valor = 80.555m, Motivo = "Revisión" };
+        Task Falla(Func<Task> f) => Assert.ThrowsAsync<BadRequestException>(f);
+
+        var c = await e.Citas.Registrar(Ana, Req("11111111", 9, 0));
+        Assert.Equal(("CONFIRMADA", "Control", 80.56m, 30), (c.Estado, c.Tipo, c.Valor, c.DuracionMin));
+        Assert.Equal(new DateOnly(1990, 5, 2), (await e.Ctx.ClinicaPacientes.SingleAsync()).FechaNacimiento);
+
+        await Falla(() => e.Citas.Registrar(Ana, Req("22222222", 9, 0)));                 // ocupada
+        await Falla(() => e.Citas.Registrar(Ana, Req("22222222", 9, 15)));                // se cruza
+        await Falla(() => e.Citas.Registrar(Ana, Req("22222222", 18, 0)));                // fuera de horario
+        await Falla(() => e.Citas.Registrar(Luis, Req("11111111", 9, 0, true)));          // el paciente está ocupado
+        await Falla(() => e.Citas.Registrar(Ana, Req("22222222", 23, 45, true, 30)));     // pasa de medianoche
+        var ayer = Req("22222222", 9, 0, true); ayer.Fecha = Manana.AddDays(-2);
+        await Falla(() => e.Citas.Registrar(Ana, ayer));
+        var tipo = Req("22222222", 9, 30); tipo.Tipo = "Otro";
+        await Falla(() => e.Citas.Registrar(Ana, tipo));
+        var noche = await e.Citas.Registrar(Ana, Req("22222222", 18, 0, true, 45));
+        Assert.Equal(45, noche.DuracionMin);
+
+        // Mover: a la hora de otra no; a una libre sí, y la anterior queda disponible
+        await Falla(() => e.Citas.Editar(Ana, c.Id, new CitaEditarReq { Fecha = Manana, Hora = new(18, 30), SedeId = 1, HoraEspecial = true }));
+        await Assert.ThrowsAsync<NotFoundException>(() => e.Citas.Editar(Luis, c.Id, new CitaEditarReq()));
+        var movida = await e.Citas.Editar(Ana, c.Id, new CitaEditarReq { Fecha = Manana, Hora = new(9, 30), SedeId = 1, Tipo = "Urgencia", Valor = 100 });
+        Assert.Equal((new TimeOnly(9, 30), "Urgencia", 100m), (movida.Hora, movida.Tipo, movida.Valor));
+        Assert.Equal(new TimeOnly(9, 0), Assert.Single((await e.Citas.Horas(Ana, null, Manana, 1, false)).Single().Horas).Hora);
+        // Alargarla dentro de su misma hora sí se puede si no se cruza
+        Assert.Equal(60, (await e.Citas.Editar(Ana, c.Id, new CitaEditarReq { DuracionMin = 60 })).DuracionMin);
+
+        // Día bloqueado: solo con hora especial
+        Assert.Contains(Manana, (await e.Citas.Bloquear(Ana, new BloqueoReq { Fecha = Manana, Bloquear = true })).Bloqueos);
+        await Falla(() => e.Citas.Registrar(Ana, Req("33333333", 9, 0)));
+        Assert.Empty((await e.Citas.Bloquear(Ana, new BloqueoReq { Fecha = Manana, Bloquear = false })).Bloqueos);
+        Assert.Equal("RESERVADA", (await e.Citas.Registrar(Ana, new CitaAgendaReq { Documento = "33333333", Nombre = "Leo", Fecha = Manana, Hora = new(9, 0), SedeId = 1, PorConfirmar = true })).Estado);
+
+        // El paciente no ve el precio
+        var p = await e.Ctx.ClinicaPacientes.SingleAsync(x => x.Documento == "11111111");
+        p.Verificado = true;
+        Assert.Null(Assert.Single(await e.Citas.CitasDe(p)).Valor);
+        await e.Citas.CambiarEstado(c.Id, Ana, new CitaEstadoReq { Estado = "CANCELADA", Respuesta = "x" });
+        await Falla(() => e.Citas.Editar(Ana, c.Id, new CitaEditarReq()));
+    }
+
     // ===================== PostgreSQL =====================
 
     private static ApiContext Postgres(AppMedicoTests.SinFilas filas) => new(new DbContextOptionsBuilder<ApiContext>()
@@ -392,6 +512,9 @@ public class ClinicaModuloTests
         await Probar(() => citas.CancelarPropia(p, 1));
         await Probar(() => citas.CambiarEstado(1, Ana, new CitaEstadoReq { Estado = "CONFIRMADA" }));
         await Probar(() => citas.Reservar(p, Pedir(Ana)));
+        await Probar(() => citas.Registrar(Ana, new CitaAgendaReq { Documento = "12345678", Nombre = "Rosa", Fecha = Manana, Hora = new(9, 0), SedeId = 1 }));
+        await Probar(() => citas.Editar(Ana, 1, new CitaEditarReq { Fecha = Manana, Hora = new(9, 0), SedeId = 1 }));
+        await Probar(() => citas.Bloquear(Ana, new BloqueoReq { Fecha = Manana, Bloquear = true }));
         await Probar(() => historias.HistoriaPropia(p));
         await Probar(() => historias.Anular(MedicoAna, 1));
         foreach (var tabla in new[] { "clinica_paciente", "clinica_asistente", "clinica_cita", "clinica_horario", "clinica_agenda", "clinica_atencion", "clinica_receta" })

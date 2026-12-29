@@ -20,9 +20,9 @@ namespace Proy_back_QBD.Integraciones
 
         /// <summary>
         /// Envía en segundo plano: quien llama no sabe si salió ni cuánto tardó (así no se revela si una cuenta existe).
-        /// Por cada <paramref name="clave"/>: uno cada 2 minutos y hasta 5 al día.
+        /// Por cada <paramref name="clave"/>: uno cada 2 minutos y hasta 5 al día; devuelve false si se pasó de ese límite.
         /// </summary>
-        void Enviar(string clave, string para, string asunto, string html, string texto);
+        bool Enviar(string clave, string para, string asunto, string html, string texto);
     }
 
     public sealed class CorreoResend : ICorreo
@@ -43,9 +43,11 @@ namespace Proy_back_QBD.Integraciones
         public bool EstaConfigurado => !string.IsNullOrWhiteSpace(_options.ApiKey);
         public string Web => _options.Web;
 
-        public void Enviar(string clave, string para, string asunto, string html, string texto)
+        public bool Enviar(string clave, string para, string asunto, string html, string texto)
         {
-            if (Permitir(clave, DateTime.UtcNow)) _ = Task.Run(() => EnviarAsync(clave, para, asunto, html, texto));
+            if (!Permitir(clave, DateTime.UtcNow)) return false;
+            _ = Task.Run(() => EnviarAsync(clave, para, asunto, html, texto));
+            return true;
         }
 
         public bool Permitir(string clave, DateTime ahora)

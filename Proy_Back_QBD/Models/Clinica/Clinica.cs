@@ -93,11 +93,20 @@ namespace Proy_back_QBD.Models.Clinica
         /// <summary>PACIENTE (web con cuenta), SIN CUENTA (web sin cuenta), MEDICO (médico o asistente) o QBD.</summary>
         [Column("origen")] public string Origen { get; set; } = OrigenesCita.Paciente;
         [Column("motivo")] public string? Motivo { get; set; }
+        /// <summary>Uno de <see cref="TiposCita"/>; null si no se indicó.</summary>
+        [Column("tipo")] public string? Tipo { get; set; }
+        /// <summary>Precio de la consulta en soles. Solo lo ven el consultorio y QBD.</summary>
+        [Column("valor", TypeName = "numeric(10,2)")] public decimal? Valor { get; set; }
         /// <summary>Mensaje del consultorio para el paciente.</summary>
         [Column("respuesta")] public string? Respuesta { get; set; }
         [Column("fecha_creacion")] public DateTime FechaCreacion { get; set; }
         [Column("fecha_modificacion")] public DateTime FechaModificacion { get; set; }
         [ForeignKey(nameof(PacienteId))] public ClinicaPaciente? Paciente { get; set; }
+    }
+
+    public static class TiposCita
+    {
+        public static readonly string[] Todos = { "Consulta", "Primera consulta", "Control", "Procedimiento", "Sesión", "Urgencia" };
     }
 
     public static class EstadosCita

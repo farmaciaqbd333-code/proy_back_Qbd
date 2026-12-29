@@ -15,11 +15,13 @@ namespace Proy_back_QBD.Dto.Clinica
         public string? Telefono { get; set; }
         public string? Correo { get; set; }
         public string? Contrasena { get; set; }
+        /// <summary>El que llegó al correo. Sin él, si hay correo, solo se envía el código.</summary>
+        public string? Codigo { get; set; }
         /// <summary>Acepta el tratamiento de sus datos personales y de salud.</summary>
         public bool Acepta { get; set; }
     }
 
-    public class PacienteEditarReq { public string? Telefono { get; set; } public string? Correo { get; set; } }
+    public class PacienteEditarReq { public string? Telefono { get; set; } public string? Correo { get; set; } public string? Codigo { get; set; } }
 
     public class ClinicaSesionRes
     {
@@ -109,6 +111,36 @@ namespace Proy_back_QBD.Dto.Clinica
         public string? Telefono { get; set; }
     }
 
+    /// <summary>Cita registrada desde la agenda del consultorio: elige el tipo, el precio y, si quiere, una hora fuera de su horario.</summary>
+    public class CitaAgendaReq : CitaPacienteReq
+    {
+        /// <summary>Solo se guarda si el paciente es nuevo.</summary>
+        public DateOnly? FechaNacimiento { get; set; }
+        public string? Tipo { get; set; }
+        public decimal? Valor { get; set; }
+        /// <summary>null = la duración de la agenda.</summary>
+        public int? DuracionMin { get; set; }
+        /// <summary>Permite una hora fuera del horario o en un día bloqueado.</summary>
+        public bool HoraEspecial { get; set; }
+        /// <summary>Queda «por confirmar» en vez de confirmada.</summary>
+        public bool PorConfirmar { get; set; }
+    }
+
+    /// <summary>Cambios a una cita. Fecha y hora null = no se mueve.</summary>
+    public class CitaEditarReq
+    {
+        public string? Tipo { get; set; }
+        public decimal? Valor { get; set; }
+        public string? Motivo { get; set; }
+        public int? DuracionMin { get; set; }
+        public DateOnly? Fecha { get; set; }
+        public TimeOnly? Hora { get; set; }
+        public int? SedeId { get; set; }
+        public bool HoraEspecial { get; set; }
+    }
+
+    public class BloqueoReq { public DateOnly Fecha { get; set; } public bool Bloquear { get; set; } }
+
     /// <summary>Reserva por la web sin cuenta.</summary>
     public class CitaSinCuentaReq : CitaPacienteReq { public bool Acepta { get; set; } }
 
@@ -133,6 +165,9 @@ namespace Proy_back_QBD.Dto.Clinica
         public bool EsGeneral { get; set; }
         public string Origen { get; set; } = "";
         public string? Motivo { get; set; }
+        public string? Tipo { get; set; }
+        /// <summary>null también cuando lo pide el paciente.</summary>
+        public decimal? Valor { get; set; }
         public string? Respuesta { get; set; }
         public int? SedeId { get; set; }
         public string Lugar { get; set; } = "";
