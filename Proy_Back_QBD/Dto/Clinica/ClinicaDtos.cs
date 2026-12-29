@@ -106,6 +106,18 @@ namespace Proy_back_QBD.Dto.Clinica
         public string? Telefono { get; set; }
     }
 
+    /// <summary>Reserva por la web sin cuenta.</summary>
+    public class CitaSinCuentaReq : CitaPacienteReq { public bool Acepta { get; set; } }
+
+    /// <summary>Lo único que se devuelve a quien reserva sin cuenta: nada del paciente registrado.</summary>
+    public class CitaSinCuentaRes
+    {
+        public DateOnly Fecha { get; set; }
+        public TimeOnly Hora { get; set; }
+        public string Medico { get; set; } = "";
+        public string Lugar { get; set; } = "";
+    }
+
     public class CitaEstadoReq { public string? Estado { get; set; } public string? Respuesta { get; set; } }
 
     public class CitaRes

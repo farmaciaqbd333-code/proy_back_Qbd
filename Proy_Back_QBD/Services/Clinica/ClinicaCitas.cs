@@ -154,6 +154,41 @@ namespace Proy_back_QBD.Services.Clinica
             return await Crear(p, req, OrigenesCita.Paciente, soloPublicos: true);
         }
 
+        /// <summary>
+        /// Reserva sin iniciar sesión. Como cualquiera puede escribir un documento ajeno: una sola cita pendiente por documento,
+        /// no cambia los datos ya registrados, no revela nada del paciente y el consultorio debe confirmarla.
+        /// </summary>
+        public async Task<CitaSinCuentaRes> ReservarSinCuenta(CitaSinCuentaReq req)
+        {
+            var doc = Documento(req.Documento);
+            var nombre = (Texto(req.Nombre, 200, "Nombre") ?? throw new BadRequestException("Escribe tu nombre completo.")).ToUpperInvariant();
+            var telefono = TelefonoOpcional(req.Telefono) ?? throw new BadRequestException("Escribe tu celular: lo usamos para confirmar tu cita.");
+            if (!req.Acepta) throw new BadRequestException("Para reservar debes aceptar el uso de tus datos.");
+
+            var hoy = Hoy();
+            var p = await Db.ClinicaPacientes.FirstOrDefaultAsync(x => x.Documento == doc);
+            if (p?.ContrasenaHash != null) throw new BadRequestException("Ese documento ya tiene una cuenta. Inicia sesión para reservar.");
+            var abiertas = Db.ClinicaCitas.Where(c => c.Fecha >= hoy && (c.Estado == EstadosCita.Reservada || c.Estado == EstadosCita.Confirmada));
+            if (p is { Activo: false }
+                || (p != null && await abiertas.AnyAsync(c => c.PacienteId == p.Id))
+                || await abiertas.CountAsync(c => c.Origen == OrigenesCita.SinCuenta && c.Paciente!.Telefono == telefono) >= ClinicaReglas.MaxCitasAbiertas)
+                throw new BadRequestException("No pudimos reservar con esos datos. Si ya tienes una cita pendiente, escríbenos para cambiarla.");
+
+            if (p == null)
+            {
+                p = new ClinicaPaciente { Documento = doc, Nombre = nombre, Telefono = telefono, FechaCreacion = Ahora(), FechaConsentimiento = Ahora() };
+                Db.ClinicaPacientes.Add(p);
+            }
+            else if (p.Nombre != nombre || p.Telefono != telefono)
+            {
+                // Ya estaba registrado con otros datos: el consultorio ve los dos y decide
+                var nota = $"[Reservó en la web: {nombre}, cel. {telefono}] {req.Motivo}".Trim();
+                req.Motivo = nota.Length <= 500 ? nota : nota[..500];
+            }
+            var c = await Crear(p, req, OrigenesCita.SinCuenta, soloPublicos: true);
+            return new CitaSinCuentaRes { Fecha = c.Fecha, Hora = c.Hora, Medico = c.Medico, Lugar = c.Lugar };
+        }
+
         /// <summary>El consultorio o QBD reserva para un paciente; si no existe lo registra (sin cuenta web).</summary>
         public async Task<CitaRes> ReservarPara(CitaPacienteReq req, string origen)
         {
@@ -200,7 +235,7 @@ namespace Proy_back_QBD.Services.Clinica
             var cita = new ClinicaCita
             {
                 Paciente = p, Cmp = elegido, SedeId = req.SedeId, Fecha = req.Fecha, Hora = req.Hora, DuracionMin = duracion,
-                Estado = origen == OrigenesCita.Paciente ? EstadosCita.Reservada : EstadosCita.Confirmada,
+                Estado = origen is OrigenesCita.Paciente or OrigenesCita.SinCuenta ? EstadosCita.Reservada : EstadosCita.Confirmada,
                 EsGeneral = general, Origen = origen, Motivo = motivo, FechaCreacion = ahora, FechaModificacion = ahora,
             };
             Db.ClinicaCitas.Add(cita);

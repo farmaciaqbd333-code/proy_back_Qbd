@@ -201,6 +201,48 @@ public class ClinicaModuloTests
         await Assert.ThrowsAsync<BadRequestException>(() => e.Historias.Enviar(MedicoAna, SesionAna, r.Id, 1));
     }
 
+    private static CitaSinCuentaReq SinCuenta(string doc, int minuto = 0, string nombre = "Juan Mamani", string tel = "912345678") => new()
+    {
+        Cmp = Ana, Fecha = Manana, Hora = new(9, minuto), SedeId = 1, Documento = doc, Nombre = nombre, Telefono = tel, Acepta = true,
+    };
+
+    [Fact]
+    public async Task ReservaSinCuenta_PorConfirmar_YUnaPendientePorDocumento()
+    {
+        var e = await Crear();
+        await e.Citas.GuardarAgenda(Ana, Agenda());
+        var sinAceptar = SinCuenta("44444444");
+        sinAceptar.Acepta = false;
+        await Assert.ThrowsAsync<BadRequestException>(() => e.Citas.ReservarSinCuenta(sinAceptar));
+
+        Assert.Equal("ANA PEREZ", (await e.Citas.ReservarSinCuenta(SinCuenta("44444444"))).Medico);
+        var c = await e.Ctx.ClinicaCitas.Include(x => x.Paciente).SingleAsync();
+        Assert.Equal(("RESERVADA", "SIN CUENTA", "JUAN MAMANI"), (c.Estado, c.Origen, c.Paciente!.Nombre));
+        await Assert.ThrowsAsync<BadRequestException>(() => e.Citas.ReservarSinCuenta(SinCuenta("44444444", 30)));
+
+        // Quien se registre después con ese documento no ve la cita hasta que comprueben quién es
+        var p = await Paciente(e, "44444444");
+        Assert.Empty(await e.Citas.CitasDe(p));
+        await e.Cuentas.Verificar(p.Id, Ana);
+        Assert.Single(await e.Citas.CitasDe(p));
+    }
+
+    [Fact]
+    public async Task ReservaSinCuenta_NoUsaCuentasAjenas_NiCambiaDatosRegistrados()
+    {
+        var e = await Crear();
+        await e.Citas.GuardarAgenda(Ana, Agenda());
+        await Paciente(e, "55555555");
+        await Assert.ThrowsAsync<BadRequestException>(() => e.Citas.ReservarSinCuenta(SinCuenta("55555555")));
+
+        e.Ctx.ClinicaPacientes.Add(new ClinicaPaciente { Documento = "66666666", Nombre = "MARIA REAL", Telefono = "999888777" });
+        await e.Ctx.SaveChangesAsync();
+        await e.Citas.ReservarSinCuenta(SinCuenta("66666666", nombre: "Otra Persona"));
+        var c = await e.Ctx.ClinicaCitas.Include(x => x.Paciente).SingleAsync();
+        Assert.Equal(("MARIA REAL", "999888777"), (c.Paciente!.Nombre, c.Paciente.Telefono));
+        Assert.Contains("OTRA PERSONA, cel. 912345678", c.Motivo);
+    }
+
     [Fact]
     public async Task Cuentas_DocumentoRepetido_Bloqueo_YAsistenteSinMedico()
     {

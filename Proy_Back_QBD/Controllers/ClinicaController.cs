@@ -36,6 +36,10 @@ namespace Proy_back_QBD.Controllers
         public async Task<IActionResult> Horas([FromQuery] string? cmp, [FromQuery] int? sedeId, [FromQuery] DateOnly? desde, [FromQuery] int dias = 14) =>
             Ok(await _citas.Horas(cmp, sedeId, desde, dias, soloPublicos: true));
 
+        /// <summary>Reserva sin cuenta: documento, nombre y celular.</summary>
+        [HttpPost("citas")]
+        public async Task<IActionResult> Reservar([FromBody] CitaSinCuentaReq req) { Limitar("cita"); return Ok(await _citas.ReservarSinCuenta(req)); }
+
         [HttpPost("paciente/registro")]
         public async Task<IActionResult> Registro([FromBody] PacienteRegistroReq req) { Limitar("registro"); return Ok(await _cuentas.Registrar(req)); }
 

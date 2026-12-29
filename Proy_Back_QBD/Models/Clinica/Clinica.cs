@@ -90,7 +90,7 @@ namespace Proy_back_QBD.Models.Clinica
         [Column("estado")] public string Estado { get; set; } = EstadosCita.Reservada;
         /// <summary>El paciente pidió consulta general y el sistema eligió al médico libre.</summary>
         [Column("es_general")] public bool EsGeneral { get; set; }
-        /// <summary>PACIENTE (web), MEDICO (médico o asistente) o QBD.</summary>
+        /// <summary>PACIENTE (web con cuenta), SIN CUENTA (web sin cuenta), MEDICO (médico o asistente) o QBD.</summary>
         [Column("origen")] public string Origen { get; set; } = OrigenesCita.Paciente;
         [Column("motivo")] public string? Motivo { get; set; }
         /// <summary>Mensaje del consultorio para el paciente.</summary>
@@ -116,6 +116,8 @@ namespace Proy_back_QBD.Models.Clinica
         public const string Paciente = "PACIENTE";
         public const string Medico = "MEDICO";
         public const string Qbd = "QBD";
+        /// <summary>Reservada en la web sin iniciar sesión: nadie comprobó quién la pidió.</summary>
+        public const string SinCuenta = "SIN CUENTA";
     }
 
     /// <summary>Entrada de la historia clínica. Solo la ve el médico que la escribió y el paciente (sin las notas privadas).</summary>
