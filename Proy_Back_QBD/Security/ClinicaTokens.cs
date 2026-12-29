@@ -24,9 +24,14 @@ namespace Proy_back_QBD.Security
         public static (string Token, DateTime Expira) Generar(string tipo, int id, int version, string secreto)
         {
             var expira = DateTime.UtcNow.Add(Duracion);
+            return (Crear(Audience, tipo, id, version, expira, secreto), expira);
+        }
+
+        private static string Crear(string audiencia, string tipo, int id, int version, DateTime expira, string secreto)
+        {
             var token = new JwtSecurityToken(
                 issuer: JwtTokens.Issuer,
-                audience: Audience,
+                audience: audiencia,
                 claims: new Claim[]
                 {
                     new(JwtRegisteredClaimNames.Sub, $"{tipo}:{id}"),
@@ -38,7 +43,7 @@ namespace Proy_back_QBD.Security
                 notBefore: DateTime.UtcNow.AddSeconds(-5),
                 expires: expira,
                 signingCredentials: new SigningCredentials(JwtTokens.CrearClave(secreto), SecurityAlgorithms.HmacSha256));
-            return (new JwtSecurityTokenHandler().WriteToken(token), expira);
+            return new JwtSecurityTokenHandler().WriteToken(token);
         }
 
         public static TokenValidationParameters Validacion(string secreto)
@@ -47,6 +52,30 @@ namespace Proy_back_QBD.Security
             p.ValidAudience = Audience;
             p.NameClaimType = JwtRegisteredClaimNames.Sub;
             return p;
+        }
+
+        // Enlace para crear otra contraseña: otra audiencia, así no sirve como sesión. Lleva la versión de la cuenta,
+        // que sube al cambiar la contraseña: el enlace sirve una sola vez.
+        private const string AudienceClave = "qbd-clinica-clave";
+        public static readonly TimeSpan DuracionEnlace = TimeSpan.FromMinutes(30);
+
+        public static string GenerarEnlace(int id, int version, string secreto) => Crear(AudienceClave, TipoPaciente, id, version, DateTime.UtcNow.Add(DuracionEnlace), secreto);
+
+        /// <summary>Paciente y versión del enlace; null si es falso o venció.</summary>
+        public static (int Id, int Version)? LeerEnlace(string? token, string secreto)
+        {
+            if (string.IsNullOrWhiteSpace(token) || token.Length > 2000) return null;
+            var p = Validacion(secreto);
+            p.ValidAudience = AudienceClave;
+            try
+            {
+                var user = new JwtSecurityTokenHandler { MapInboundClaims = false }.ValidateToken(token, p, out _);
+                return Id(user, TipoPaciente) is > 0 and var id ? (id, AppMedicoTokens.Version(user)) : null;
+            }
+            catch (Exception e) when (e is SecurityTokenException or ArgumentException)
+            {
+                return null;
+            }
         }
 
         /// <summary>Id de la cuenta si el token es de ese tipo; 0 si no.</summary>

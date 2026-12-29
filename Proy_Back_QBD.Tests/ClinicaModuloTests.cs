@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using proy_back_Qbd.Exceptions;
 using Proy_back_QBD.Data;
 using Proy_back_QBD.Dto.Clinica;
+using Proy_back_QBD.Integraciones;
 using Proy_back_QBD.Models;
 using Proy_back_QBD.Models.AppMedico;
 using Proy_back_QBD.Models.Clinica;
@@ -241,6 +242,86 @@ public class ClinicaModuloTests
         var c = await e.Ctx.ClinicaCitas.Include(x => x.Paciente).SingleAsync();
         Assert.Equal(("MARIA REAL", "999888777"), (c.Paciente!.Nombre, c.Paciente.Telefono));
         Assert.Contains("OTRA PERSONA, cel. 912345678", c.Motivo);
+    }
+
+    private sealed class CorreoFalso : ICorreo
+    {
+        public bool EstaConfigurado { get; init; } = true;
+        public string Web => "https://web.test";
+        public List<(string Para, string Html, string Texto)> Enviados { get; } = new();
+        public void Enviar(string clave, string para, string asunto, string html, string texto) => Enviados.Add((para, html, texto));
+    }
+
+    [Fact]
+    public async Task OlvideMiContrasena_EnlaceDeUnSoloUso_SinRevelarCuentasNiDatos()
+    {
+        var e = await Crear();
+        var jwt = Options.Create(new JwtOptions { Secret = "clave-de-pruebas-de-al-menos-32-caracteres!!" });
+        var correo = new CorreoFalso();
+        var cuentas = new ClinicaCuentas(e.Ctx, jwt, correo);
+        var p = await Paciente(e);
+        await cuentas.PedirEnlace(new RecuperarReq { Documento = "99999999" }); // no existe
+        await cuentas.PedirEnlace(new RecuperarReq { Documento = "12345678" }); // sin correo
+        Assert.Empty(correo.Enviados);
+
+        p.Correo = "rosa@correo.com";
+        p.Verificado = true;
+        await e.Ctx.SaveChangesAsync();
+        await cuentas.PedirEnlace(new RecuperarReq { Documento = "12345678" });
+        var m = Assert.Single(correo.Enviados);
+        Assert.Equal("rosa@correo.com", m.Para);
+        Assert.DoesNotContain("12345678", m.Html + m.Texto);
+        Assert.DoesNotContain("ROSA", (m.Html + m.Texto).ToUpperInvariant());
+        var token = System.Text.RegularExpressions.Regex.Match(m.Texto, "https://web.test/clinica/nueva-clave#(\\S+)").Groups[1].Value;
+
+        await Assert.ThrowsAsync<BadRequestException>(() => cuentas.NuevaClave(new NuevaClaveReq { Token = token, Contrasena = "123" }));
+        await Assert.ThrowsAsync<BadRequestException>(() => cuentas.NuevaClave(new NuevaClaveReq { Token = token + "x", Contrasena = "nueva123" }));
+        // El token de una sesión no sirve como enlace
+        var sesion = await cuentas.LoginPaciente(new ClinicaLoginReq { Documento = "12345678", Contrasena = "secreta1" });
+        await Assert.ThrowsAsync<BadRequestException>(() => cuentas.NuevaClave(new NuevaClaveReq { Token = sesion.Token, Contrasena = "nueva123" }));
+
+        await cuentas.NuevaClave(new NuevaClaveReq { Token = token, Contrasena = "nueva123" });
+        await Assert.ThrowsAsync<BadRequestException>(() => cuentas.NuevaClave(new NuevaClaveReq { Token = token, Contrasena = "otra1234" }));
+        await Assert.ThrowsAsync<NoAutorizadoException>(() => cuentas.LoginPaciente(new ClinicaLoginReq { Documento = "12345678", Contrasena = "secreta1" }));
+        Assert.True((await cuentas.LoginPaciente(new ClinicaLoginReq { Documento = "12345678", Contrasena = "nueva123" })).Paciente!.Verificado);
+
+        var sinCorreo = new ClinicaCuentas(e.Ctx, jwt, new CorreoFalso { EstaConfigurado = false });
+        await Assert.ThrowsAsync<BadRequestException>(() => sinCorreo.PedirEnlace(new RecuperarReq { Documento = "12345678" }));
+    }
+
+    private sealed class HttpFalso : HttpMessageHandler, IHttpClientFactory
+    {
+        public System.Net.HttpStatusCode Codigo = System.Net.HttpStatusCode.OK;
+        public string? Cuerpo;
+        public HttpRequestMessage? Pedido;
+        public HttpClient CreateClient(string name) => new(this, false);
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct)
+        {
+            (Pedido, Cuerpo) = (r, await r.Content!.ReadAsStringAsync(ct));
+            return new HttpResponseMessage(Codigo);
+        }
+    }
+
+    [Fact]
+    public async Task CorreoResend_FormatoYLimites()
+    {
+        var http = new HttpFalso();
+        var c = new CorreoResend(http, Options.Create(new CorreoOptions { ApiKey = "clave" }), Microsoft.Extensions.Logging.Abstractions.NullLogger<CorreoResend>.Instance);
+        Assert.True(await c.EnviarAsync("k", "a@b.com", "Asunto", "<p>x</p>", "x"));
+        Assert.Equal(("https://api.resend.com/emails", "Bearer clave"), (http.Pedido!.RequestUri!.ToString(), http.Pedido.Headers.Authorization!.ToString()));
+        Assert.NotEmpty(http.Pedido.Headers.UserAgent);
+        using var j = System.Text.Json.JsonDocument.Parse(http.Cuerpo!);
+        Assert.Equal("a@b.com", j.RootElement.GetProperty("to")[0].GetString());
+        Assert.Contains("@qbdfm.com", j.RootElement.GetProperty("from").GetString());
+        http.Codigo = System.Net.HttpStatusCode.Forbidden;
+        Assert.False(await c.EnviarAsync("k", "a@b.com", "Asunto", "x", "x"));
+
+        var t = DateTime.UtcNow;
+        Assert.True(c.Permitir("p", t));
+        Assert.False(c.Permitir("p", t.AddMinutes(1)));
+        for (var i = 1; i < 5; i++) Assert.True(c.Permitir("p", t.AddMinutes(3 * i)));
+        Assert.False(c.Permitir("p", t.AddHours(5)));
+        Assert.True(c.Permitir("p", t.AddHours(25)));
     }
 
     [Fact]

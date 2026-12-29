@@ -4,6 +4,9 @@ namespace Proy_back_QBD.Dto.Clinica
     public class ClinicaLoginReq { public string? Documento { get; set; } public string? Contrasena { get; set; } }
     public class ClinicaClaveReq { public string? Actual { get; set; } public string? Nueva { get; set; } }
 
+    public class RecuperarReq { public string? Documento { get; set; } }
+    public class NuevaClaveReq { public string? Token { get; set; } public string? Contrasena { get; set; } }
+
     public class PacienteRegistroReq
     {
         public string? Documento { get; set; }

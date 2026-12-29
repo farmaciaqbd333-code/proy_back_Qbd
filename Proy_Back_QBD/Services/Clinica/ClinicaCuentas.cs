@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using proy_back_Qbd.Exceptions;
 using Proy_back_QBD.Data;
 using Proy_back_QBD.Dto.Clinica;
+using Proy_back_QBD.Integraciones;
 using Proy_back_QBD.Models.Clinica;
 using Proy_back_QBD.Security;
 using Proy_back_QBD.Services.AppMedico;
@@ -15,7 +16,9 @@ namespace Proy_back_QBD.Services.Clinica
         private const string Incorrecto = "Documento o contraseña incorrectos.";
         private readonly string _secreto;
 
-        public ClinicaCuentas(ApiContext db, IOptions<JwtOptions> jwt) : base(db) => _secreto = jwt.Value.Secret;
+        private readonly ICorreo? _correo;
+
+        public ClinicaCuentas(ApiContext db, IOptions<JwtOptions> jwt, ICorreo? correo = null) : base(db) => (_secreto, _correo) = (jwt.Value.Secret, correo);
 
         // ===================== Sesiones =====================
 
@@ -122,6 +125,49 @@ namespace Proy_back_QBD.Services.Clinica
 
         public async Task<ClinicaSesionRes> CambiarClavePaciente(ClinicaPaciente p, ClinicaClaveReq req) { await CambiarClave(p, req); return Sesion(p); }
         public async Task<ClinicaSesionRes> CambiarClaveAsistente(ClinicaAsistente a, ClinicaClaveReq req) { await CambiarClave(a, req); return await Sesion(a); }
+
+        /// <summary>
+        /// Envía el enlace al correo de la cuenta. Quien pregunta nunca sabe si el documento tiene cuenta o correo.
+        /// </summary>
+        public async Task PedirEnlace(RecuperarReq req)
+        {
+            var doc = Documento(req.Documento);
+            if (_correo is not { EstaConfigurado: true })
+                throw new BadRequestException("Por ahora no podemos enviar correos. Pide una contraseña nueva en una sede de QBD con tu documento.");
+            var p = await Db.ClinicaPacientes.AsNoTracking().FirstOrDefaultAsync(x => x.Documento == doc);
+            if (p is not { Activo: true, ContrasenaHash: not null, Correo: not null }) return;
+
+            // El token va después de # para que no quede en los registros de ningún servidor
+            var enlace = $"{_correo.Web}/clinica/nueva-clave#{ClinicaTokens.GenerarEnlace(p.Id, p.VersionToken, _secreto)}";
+            // Sin nombre ni documento: el correo pudo escribirse mal y llegarle a otra persona
+            _correo.Enviar($"clave-paciente-{p.Id}", p.Correo, "Crea una contraseña nueva",
+                $"""
+                <div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;color:#12324a;line-height:1.5">
+                <h2 style="color:#01568b">Crea una contraseña nueva</h2>
+                <p>Recibimos un pedido para cambiar la contraseña de tu cuenta de paciente en QBD Farmacia Magistral.</p>
+                <p style="margin:28px 0"><a href="{enlace}" style="background:#0076be;color:#fff;padding:14px 24px;border-radius:999px;text-decoration:none;font-weight:bold">Crear contraseña nueva</a></p>
+                <p>El enlace vence en 30 minutos y sirve una sola vez.</p>
+                <p style="color:#5b7486;font-size:13px">Si no lo pediste, ignora este correo: tu contraseña no cambia.</p>
+                </div>
+                """,
+                $"Para crear una contraseña nueva de tu cuenta de paciente en QBD Farmacia Magistral, abre este enlace:\n\n{enlace}\n\nVence en 30 minutos y sirve una sola vez. Si no lo pediste, ignora este correo.");
+        }
+
+        /// <summary>Guarda la contraseña del enlace. No inicia sesión: hay que ingresar con el documento, que el correo no muestra.</summary>
+        public async Task NuevaClave(NuevaClaveReq req)
+        {
+            const string vencido = "El enlace venció o ya se usó. Pide otro.";
+            var (id, version) = ClinicaTokens.LeerEnlace(req.Token, _secreto) ?? throw new BadRequestException(vencido);
+            var p = await Db.ClinicaPacientes.FirstOrDefaultAsync(x => x.Id == id);
+            if (p is not { Activo: true, ContrasenaHash: not null } || p.VersionToken != version) throw new BadRequestException(vencido);
+            if (AppMedicoReglas.ValidarContrasena(req.Contrasena) is { } error) throw new BadRequestException(error);
+            p.ContrasenaHash = AppMedicoReglas.Hashear(req.Contrasena!);
+            p.DebeCambiar = false;
+            p.IntentosFallidos = 0;
+            p.BloqueadoHasta = null;
+            p.VersionToken++;
+            await Db.SaveChangesAsync();
+        }
 
         private async Task<ClaveTemporalRes> Temporal(CuentaClinica c)
         {

@@ -46,6 +46,13 @@ namespace Proy_back_QBD.Controllers
         [HttpPost("paciente/login")]
         public async Task<IActionResult> LoginPaciente([FromBody] ClinicaLoginReq req) { Limitar("login", req.Documento); return Ok(await _cuentas.LoginPaciente(req)); }
 
+        /// <summary>«Olvidé mi contraseña»: responde lo mismo exista o no la cuenta.</summary>
+        [HttpPost("paciente/recuperar")]
+        public async Task<IActionResult> Recuperar([FromBody] RecuperarReq req) { Limitar("recuperar"); await _cuentas.PedirEnlace(req); return NoContent(); }
+
+        [HttpPost("paciente/nueva-clave")]
+        public async Task<IActionResult> NuevaClave([FromBody] NuevaClaveReq req) { Limitar("nueva-clave"); await _cuentas.NuevaClave(req); return NoContent(); }
+
         [HttpPost("asistente/login")]
         public async Task<IActionResult> LoginAsistente([FromBody] ClinicaLoginReq req) { Limitar("login", req.Documento); return Ok(await _cuentas.LoginAsistente(req)); }
     }

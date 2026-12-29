@@ -184,7 +184,8 @@ namespace Proy_back_QBD.DependencyInjection
 
         /// <summary>
         /// Servicios externos detrás de interfaces (S3, OpenAI y PeruDevs). Las credenciales vienen de
-        /// variables de entorno: AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION, AWS_S3_BUCKET, OPENAI_API_KEY, PERUDEVS_API_KEY.
+        /// variables de entorno: AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION, AWS_S3_BUCKET, OPENAI_API_KEY, PERUDEVS_API_KEY,
+        /// RESEND_API_KEY (y, si se quieren cambiar, RESEND_FROM y WEB_URL).
         /// </summary>
         public static IServiceCollection AddIntegraciones(this IServiceCollection services, IConfiguration configuration)
         {
@@ -211,6 +212,15 @@ namespace Proy_back_QBD.DependencyInjection
             // PeruDevs exige la clave en la URL: se silencia el log de HttpClient de este cliente
             // (registra la URL completa) para que la clave no quede en los logs.
             services.AddLogging(b => b.AddFilter("System.Net.Http.HttpClient.IConsultaDocumentos", LogLevel.Warning));
+
+            services.Configure<CorreoOptions>(o =>
+            {
+                o.ApiKey = configuration["RESEND_API_KEY"]?.Trim();
+                if (configuration["RESEND_FROM"] is { Length: > 0 } remitente) o.Remitente = remitente.Trim();
+                if (configuration["WEB_URL"] is { Length: > 0 } web) o.Web = web.Trim().TrimEnd('/');
+            });
+            services.AddHttpClient(CorreoResend.Cliente, c => c.Timeout = TimeSpan.FromSeconds(20));
+            services.AddSingleton<ICorreo, CorreoResend>();
 
             services.AddSingleton<ILimiteConsultas>(_ => new LimiteConsultasPorMinuto(20));
 
