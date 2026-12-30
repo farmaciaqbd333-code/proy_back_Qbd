@@ -85,6 +85,7 @@ namespace Proy_back_QBD.Services.Clinica
                 var cita = await Db.ClinicaCitas.FirstOrDefaultAsync(c => c.Id == citaId && c.Cmp == quien.Cmp && c.PacienteId == p.Id)
                     ?? throw new BadRequestException("La cita no corresponde a ese paciente.");
                 if (cita.Fecha > Hoy()) throw new BadRequestException("La cita todavía no ha pasado.");
+                ComprobarIngreso(cita);
                 a.CitaId = cita.Id;
                 if (EstadosCita.Abierta(cita.Estado)) { cita.Estado = EstadosCita.Atendida; cita.FechaModificacion = Ahora(); }
             }

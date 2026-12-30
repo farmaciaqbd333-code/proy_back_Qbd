@@ -421,7 +421,7 @@ public class ClinicaModuloTests
     {
         var e = await Crear();
         await e.Citas.GuardarAgenda(Ana, Agenda());
-        await e.Citas.ReservarPara(new CitaPacienteReq { Documento = "12345678", Nombre = "Rosa", Cmp = Ana, Fecha = Manana, Hora = new(9, 0), SedeId = 1 }, OrigenesCita.Medico);
+        await e.Citas.Registrar(Ana, new CitaAgendaReq { Documento = "12345678", Nombre = "Rosa", Fecha = Manana, Hora = new(9, 0), SedeId = 1 });
         var p = await Paciente(e);
         Assert.False(p.Verificado);
         Assert.Empty(await e.Citas.CitasDe(p));
@@ -515,6 +515,14 @@ public class ClinicaModuloTests
         await Probar(() => citas.Registrar(Ana, new CitaAgendaReq { Documento = "12345678", Nombre = "Rosa", Fecha = Manana, Hora = new(9, 0), SedeId = 1 }));
         await Probar(() => citas.Registrar(Ana, new CitaAgendaReq { PacienteSedeId = 1, Fecha = Manana, Hora = new(9, 0), SedeId = 1 }));
         await Probar(() => citas.PacientesDeSede(Ana, "rosa"));
+        await Probar(() => citas.DirectorioMedicos());
+        await Probar(() => citas.PacientesDeSedeQbd(1, "rosa", 2));
+        await Probar(() => citas.PacientesDeSedeQbd(1, "1234", 1));
+        await Probar(() => citas.RegistrarQbd(new CitaAgendaReq { Cmp = "SINCMP5", PacienteSedeId = 1, Tipo = "Control", Valor = 5, Fecha = Manana, Hora = new(9, 0) }, new(7, "X")));
+        await Probar(() => citas.TiposQbd(Ana));
+        await Probar(() => citas.Cobro(1));
+        await Probar(() => citas.AnularPago(1, new MotivoReq { Motivo = "x" }, new(7, "X")));
+        await Probar(() => citas.Caja(null, null));
         await Probar(() => citas.Editar(Ana, 1, new CitaEditarReq { Fecha = Manana, Hora = new(9, 0), SedeId = 1 }));
         await Probar(() => citas.Bloquear(Ana, new BloqueoReq { Fecha = Manana, Bloquear = true }));
         await Probar(() => citas.Ficha(Ana, 1));
@@ -660,12 +668,96 @@ public class ClinicaModuloTests
     }
 
     [Fact]
+    public async Task ModuloQbd_AdelantoSaldoYRecienIngresa()
+    {
+        var e = await Crear();
+        var yo = new UsuarioQbd(7, "ELENA RECEPCION");
+        // Un médico sin CMP en dos sedes y pacientes de dos sedes
+        e.Ctx.Sedes.Add(new Sede { Id = 2, Nombre = "JULIACA" });
+        e.Ctx.Personas.AddRange(new Persona { Id = 3, NombreCompleto = "LOURDES TIZON" }, new Persona { Id = 4, NombreCompleto = "JOSÉ PEÑA", Dni = "40112233", Telefono = "987654321" },
+            new Persona { Id = 5, NombreCompleto = "OTRA SEDE", Dni = "40119999" });
+        e.Ctx.Medicos.AddRange(new Medico { Id = 30, Cmp = "--", SedeId = 1, PersonaId = 3 }, new Medico { Id = 31, Cmp = "--", SedeId = 2, PersonaId = 3 });
+        e.Ctx.Pacientes.AddRange(new Paciente { Id = 500, SedeId = 1, PersonaId = 4 }, new Paciente { Id = 501, SedeId = 2, PersonaId = 5 });
+        await e.Ctx.SaveChangesAsync();
+        Task Falla(Func<Task> f) => Assert.ThrowsAsync<BadRequestException>(f);
+
+        var medicos = await e.Citas.DirectorioMedicos();
+        Assert.Equal(new[] { (Ana, true), ("SINCMP30", false), (Luis, true) }, medicos.Select(m => (m.Cmp, m.Acceso)));
+        Assert.Equal(new int?[] { 1, 2 }, medicos[1].Sedes);
+        Assert.Equal(new[] { 500 }, (await e.Citas.PacientesDeSedeQbd(1, "", 1)).Pacientes.Select(p => p.Id));
+        Assert.Equal(1, (await e.Citas.PacientesDeSedeQbd(1, "4011", 1)).Total);
+        Assert.Equal(0, (await e.Citas.PacientesDeSedeQbd(2, "jose", 1)).Total);
+
+        var hoy = Manana.AddDays(-1);
+        CitaAgendaReq Req(string cmp, decimal? valor, DateOnly dia, int hora) =>
+            new() { Cmp = cmp, PacienteSedeId = 500, Tipo = "Primera Consulta", Valor = valor, Fecha = dia, Hora = new(hora, 0), SedeId = 1, HoraEspecial = true };
+        await Falla(() => e.Citas.RegistrarQbd(Req("99999", 100, hoy, 8), yo));
+        await Falla(() => e.Citas.RegistrarQbd(Req(Ana, null, hoy, 8), yo));
+
+        var c = await e.Citas.RegistrarQbd(Req("SINCMP30", 100, hoy, 8), yo);
+        Assert.Equal(("RESERVADA", "LOURDES TIZON", "40112233", "ELENA RECEPCION", true), (c.Estado, c.Medico, c.Documento, c.Usuario, c.CobroQbd));
+        await Falla(() => e.Citas.Ingresar(c.Id));                                                                       // sin adelanto
+        await Falla(() => e.Citas.CambiarEstado(c.Id, null, new CitaEstadoReq { Estado = "CONFIRMADA" }));               // se confirma pagando
+        await Falla(() => e.Citas.CambiarEstado(c.Id, null, new CitaEstadoReq { Estado = "ATENDIDA" }));
+        await Falla(() => e.Citas.Pagar(c.Id, new PagoReq { Importe = 20, Modalidad = "Trueque" }, yo));
+        await Falla(() => e.Citas.Pagar(c.Id, new PagoReq { Importe = 100.01m, Modalidad = "Yape" }, yo));
+        await Falla(() => e.Citas.Pagar(c.Id, new PagoReq { Importe = 0, Modalidad = "Yape" }, yo));
+
+        var cobro = await e.Citas.Pagar(c.Id, new PagoReq { Importe = 20, Modalidad = "Efectivo" }, yo);
+        Assert.Equal(("CONFIRMADA", 20m), (cobro.Cita.Estado, cobro.Cita.Pagado));
+        await Falla(() => e.Citas.Ingresar(c.Id));                                                                       // falta el saldo
+        await Falla(() => e.Citas.CambiarImporte(c.Id, new ImporteReq { Valor = 10 }));                                  // menos de lo pagado
+        cobro = await e.Citas.Pagar(c.Id, new PagoReq { Importe = 80, Modalidad = "Yape", Operacion = "123" }, yo);
+        await Falla(() => e.Citas.Pagar(c.Id, new PagoReq { Importe = 1, Modalidad = "Yape" }, yo));
+        await Falla(() => e.Citas.AnularPago(cobro.Pagos[1].Id, new MotivoReq(), yo));
+        cobro = await e.Citas.AnularPago(cobro.Pagos[1].Id, new MotivoReq { Motivo = "Era Plin" }, yo);
+        Assert.Equal(20m, cobro.Cita.Pagado);
+        await Falla(() => e.Citas.Ingresar(c.Id));
+        await e.Citas.Pagar(c.Id, new PagoReq { Importe = 80, Modalidad = "Plin" }, yo);
+        Assert.NotNull((await e.Citas.Ingresar(c.Id)).Ingreso);
+        await Falla(() => e.Citas.Ingresar(c.Id));
+        Assert.Equal("ATENDIDA", (await e.Citas.CambiarEstado(c.Id, null, new CitaEstadoReq { Estado = "ATENDIDA" })).Estado);
+
+        var caja = await e.Citas.Caja(hoy, hoy);
+        Assert.Equal((3, 100m, "Primera Consulta"), (caja.Count, caja.Where(m => !m.Anulado).Sum(m => m.Importe), caja[0].TipoCita));
+        Assert.Empty(await e.Citas.Caja(Manana, Manana));
+
+        // El médico tampoco atiende ni cambia el valor si falta el pago; sus propias citas siguen igual
+        var deAna = await e.Citas.RegistrarQbd(Req(Ana, 50, hoy, 10), yo);
+        await Falla(() => e.Historias.Atender(MedicoAna, new AtencionReq { PacienteId = deAna.PacienteId, CitaId = deAna.Id, Motivo = "x", Diagnostico = "y" }));
+        await Falla(() => e.Citas.Editar(Ana, deAna.Id, new CitaEditarReq { Tipo = deAna.Tipo, Valor = 0 }));
+        await e.Citas.Pagar(deAna.Id, new PagoReq { Importe = 50, Modalidad = "Efectivo" }, yo);
+        await e.Citas.Ingresar(deAna.Id);
+        Assert.True(await e.Historias.Atender(MedicoAna, new AtencionReq { PacienteId = deAna.PacienteId, CitaId = deAna.Id, Motivo = "x", Diagnostico = "y" }) > 0);
+
+        // Sin costo queda confirmada, pero no entra antes de su día
+        var gratis = await e.Citas.RegistrarQbd(Req(Ana, 0, Manana, 9), yo);
+        Assert.Equal("CONFIRMADA", gratis.Estado);
+        await Falla(() => e.Citas.Ingresar(gratis.Id));
+
+        // QBD pone el horario de quien no tiene portal, pero sin reservas web
+        await Falla(() => e.Citas.GuardarAgenda("SINCMP30", Agenda(), personal: true));
+        Assert.Equal(7, (await e.Citas.GuardarAgenda("SINCMP30", Agenda(activa: false), personal: true)).Horario.Count);
+        Assert.True(e.Ctx.Model.FindEntityType(typeof(ClinicaCita))!.FindProperty(nameof(ClinicaCita.Pagado))!.IsConcurrencyToken);
+    }
+
+    [Fact]
+    public void ModuloQbd_SoloEntraElAsistenteClinica()
+    {
+        var tipo = typeof(Proy_back_QBD.Controllers.ClinicaAdminController);
+        var permisos = tipo.GetCustomAttributes(typeof(Microsoft.AspNetCore.Authorization.AuthorizeAttribute), true)
+            .Concat(tipo.GetMethods().SelectMany(m => m.GetCustomAttributes(typeof(Microsoft.AspNetCore.Authorization.AuthorizeAttribute), true)))
+            .Cast<Microsoft.AspNetCore.Authorization.AuthorizeAttribute>().Select(a => a.Roles).ToList();
+        Assert.Equal(new[] { Roles.AsistenteClinica.ToString() }, permisos);
+    }
+
+    [Fact]
     public void Esquema_TieneTodasLasColumnasDelModelo()
     {
         var sql = Proy_back_QBD.Data.DatabaseStartupMigrator.SentenciasSql(Proy_back_QBD.Data.DatabaseStartupMigrator.LeerSqlEmbebido("clinica.sql"));
         using var ctx = Postgres(new AppMedicoTests.SinFilas());
         var tipos = ctx.Model.GetEntityTypes().Where(t => t.ClrType.Namespace == "Proy_back_QBD.Models.Clinica").ToList();
-        Assert.Equal(12, tipos.Count);
+        Assert.Equal(13, tipos.Count);
         foreach (var t in tipos)
         {
             var crear = sql.Single(s => s.StartsWith($"CREATE TABLE IF NOT EXISTS {t.GetTableName()} ("));

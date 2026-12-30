@@ -14,12 +14,17 @@ namespace Proy_back_QBD.Security
         public const int S1 = 9;
         /// <summary>Asistente del Director Técnico: entra a los mismos módulos que él, sin gestionar usuarios.</summary>
         public const int AsistenteDT = 10;
+        /// <summary>Único rol que entra al módulo Clínica (citas, cobros y caja). No entra a los demás módulos.</summary>
+        public const int AsistenteClinica = 11;
 
         /// <summary>
         /// Para [Authorize(Roles = ...)]: Admin, Supervisor y S1.
         /// (Debe ser una constante de texto; mantener en línea con <see cref="PuedeGestionarUsuarios"/>.)
         /// </summary>
         public const string GestionUsuarios = "1,8,9";
+
+        /// <summary>Módulo Clínica: <see cref="AsistenteClinica"/> y nadie más.</summary>
+        public const string Clinica = "11";
 
         /// <summary>Solo el administrador.</summary>
         public const string SoloAdmin = "1";

@@ -96,6 +96,8 @@ namespace Proy_back_QBD.Dto.Clinica
         public string? Consultorio { get; set; }
         public List<int?> Sedes { get; set; } = new();
         // Solo para el personal
+        /// <summary>Tiene acceso activo al portal.</summary>
+        public bool Acceso { get; set; }
         public bool Activa { get; set; }
         public int Tramos { get; set; }
         public int Asistentes { get; set; }
@@ -253,6 +255,43 @@ namespace Proy_back_QBD.Dto.Clinica
         public string Documento { get; set; } = "";
         public string? Telefono { get; set; }
         public bool PacienteVerificado { get; set; }
+        // Cobro de QBD
+        public bool CobroQbd { get; set; }
+        public decimal Pagado { get; set; }
+        public DateTime? Ingreso { get; set; }
+        public string? Usuario { get; set; }
+    }
+
+    // ---------- Módulo Clínica del sistema: pacientes por sede, cobros y caja ----------
+    public sealed record PacienteSedeRes(int Id, string Nombre, string? Documento, string? Telefono);
+    public sealed record PacientesSedeRes(int Total, List<PacienteSedeRes> Pacientes);
+
+    public class ImporteReq { public decimal? Valor { get; set; } }
+    public class PagoReq { public decimal Importe { get; set; } public string? Modalidad { get; set; } public string? Operacion { get; set; } }
+
+    public class PagoRes
+    {
+        public int Id { get; set; }
+        public DateTime Fecha { get; set; }
+        public string Modalidad { get; set; } = "";
+        public string? Operacion { get; set; }
+        public decimal Importe { get; set; }
+        public string? Usuario { get; set; }
+        public bool Anulado { get; set; }
+        public string? MotivoAnulacion { get; set; }
+    }
+
+    public class CobroRes { public CitaRes Cita { get; set; } = new(); public List<PagoRes> Pagos { get; set; } = new(); }
+
+    public class MovimientoCajaRes : PagoRes
+    {
+        public int CitaId { get; set; }
+        public DateOnly FechaCita { get; set; }
+        public TimeOnly HoraCita { get; set; }
+        public string? TipoCita { get; set; }
+        public string Documento { get; set; } = "";
+        public string Paciente { get; set; } = "";
+        public string Medico { get; set; } = "";
     }
 
     // ---------- Pacientes e historia ----------

@@ -258,53 +258,74 @@ namespace Proy_back_QBD.Controllers
         public async Task<IActionResult> ActivarAsistente(int id, [FromQuery] bool valor) => Ok(await _cuentas.ActivarAsistente(MiCmpComoMedico(), id, valor));
     }
 
-    /// <summary>Equipo QBD (token del sistema). Administra agenda y cuentas; NO ve historias clínicas ni recetas.</summary>
-    [ApiController, Route("api/clinica/admin"), Authorize(Roles = Personal)]
+    /// <summary>Equipo QBD (token del sistema). Módulo Clínica del sistema: citas, cobros, caja, horarios y cuentas. NO ve historias clínicas ni recetas.</summary>
+    [ApiController, Route("api/clinica/admin"), Authorize(Roles = Roles.Clinica)]
     public class ClinicaAdminController : ControllerBase
     {
-        /// <summary>Admin, Director Técnico, Asesor de ventas, Supervisor y S1.</summary>
-        private const string Personal = "1,2,3,8,9";
-
         private readonly ClinicaCuentas _cuentas;
         private readonly ClinicaCitas _citas;
 
         public ClinicaAdminController(ClinicaCuentas cuentas, ClinicaCitas citas) => (_cuentas, _citas) = (cuentas, citas);
 
         private static string Cmp(string cmp) => AppMedicoReglas.NormalizarCmp(cmp);
+        private UsuarioQbd Yo => new(JwtTokens.UsuarioId(User), User.FindFirst("nombre")?.Value);
 
         [HttpGet("citas")]
         public async Task<IActionResult> Citas([FromQuery] DateOnly? desde, [FromQuery] DateOnly? hasta, [FromQuery] int? sedeId, [FromQuery] string? cmp, [FromQuery] string? estado) =>
             Ok(await _citas.Citas(string.IsNullOrWhiteSpace(cmp) ? null : Cmp(cmp), desde, hasta, sedeId, estado));
 
         [HttpPost("citas")]
-        public async Task<IActionResult> Reservar([FromBody] CitaPacienteReq req) => Ok(await _citas.ReservarPara(req, OrigenesCita.Qbd));
+        public async Task<IActionResult> Registrar([FromBody] CitaAgendaReq req) => Ok(await _citas.RegistrarQbd(req, Yo));
+
+        [HttpGet("tipos")]
+        public async Task<IActionResult> Tipos([FromQuery] string? cmp) => Ok(await _citas.TiposQbd(cmp));
+
+        // ----- Cobro: adelanto → saldo → ingreso a la consulta -----
+        [HttpGet("citas/{id:int}/cobro")]
+        public async Task<IActionResult> Cobro(int id) => Ok(await _citas.Cobro(id));
+
+        [HttpPut("citas/{id:int}/importe")]
+        public async Task<IActionResult> Importe(int id, [FromBody] ImporteReq req) => Ok(await _citas.CambiarImporte(id, req));
+
+        [HttpPost("citas/{id:int}/pagos")]
+        public async Task<IActionResult> Pagar(int id, [FromBody] PagoReq req) => Ok(await _citas.Pagar(id, req, Yo));
+
+        [HttpPost("pagos/{id:int}/anular")]
+        public async Task<IActionResult> AnularPago(int id, [FromBody] MotivoReq req) => Ok(await _citas.AnularPago(id, req, Yo));
+
+        [HttpPost("citas/{id:int}/ingreso")]
+        public async Task<IActionResult> Ingresar(int id) => Ok(await _citas.Ingresar(id));
+
+        [HttpGet("caja")]
+        public async Task<IActionResult> Caja([FromQuery] DateOnly? desde, [FromQuery] DateOnly? hasta) => Ok(await _citas.Caja(desde, hasta));
 
         [HttpPatch("citas/{id:int}")]
         public async Task<IActionResult> Estado(int id, [FromBody] CitaEstadoReq req) => Ok(await _citas.CambiarEstado(id, null, req));
 
-        [HttpGet("horas")]
-        public async Task<IActionResult> Horas([FromQuery] string? cmp, [FromQuery] DateOnly? desde, [FromQuery] int dias = 14) =>
-            Ok(await _citas.Horas(cmp, null, desde, dias, soloPublicos: string.IsNullOrWhiteSpace(cmp)));
-
+        /// <summary>Todos los del directorio, tengan o no acceso al portal.</summary>
         [HttpGet("medicos")]
-        public async Task<IActionResult> Medicos() => Ok(await _citas.Medicos());
+        public async Task<IActionResult> Medicos() => Ok(await _citas.DirectorioMedicos());
+
+        /// <summary>Pacientes del directorio de una sede, por páginas.</summary>
+        [HttpGet("sedes/{sedeId:int}/pacientes")]
+        public async Task<IActionResult> PacientesDeSede(int sedeId, [FromQuery] string? texto, [FromQuery] int pagina = 1) => Ok(await _citas.PacientesDeSedeQbd(sedeId, texto, pagina));
 
         [HttpGet("medicos/{cmp}/agenda")]
         public async Task<IActionResult> Agenda(string cmp) => Ok(await _citas.Agenda(Cmp(cmp)));
 
-        [HttpPut("medicos/{cmp}/agenda"), Authorize(Roles = Roles.GestionUsuarios)]
-        public async Task<IActionResult> GuardarAgenda(string cmp, [FromBody] AgendaDto req) => Ok(await _citas.GuardarAgenda(Cmp(cmp), req));
+        [HttpPut("medicos/{cmp}/agenda")]
+        public async Task<IActionResult> GuardarAgenda(string cmp, [FromBody] AgendaDto req) => Ok(await _citas.GuardarAgenda(Cmp(cmp), req, personal: true));
 
         [HttpGet("medicos/{cmp}/asistentes")]
         public async Task<IActionResult> Asistentes(string cmp) => Ok(await _cuentas.Asistentes(Cmp(cmp)));
 
-        [HttpPost("medicos/{cmp}/asistentes"), Authorize(Roles = Roles.GestionUsuarios)]
+        [HttpPost("medicos/{cmp}/asistentes")]
         public async Task<IActionResult> CrearAsistente(string cmp, [FromBody] AsistenteCrearReq req) => Ok(await _cuentas.CrearAsistente(Cmp(cmp), req));
 
-        [HttpPost("medicos/{cmp}/asistentes/{id:int}/contrasena"), Authorize(Roles = Roles.GestionUsuarios)]
+        [HttpPost("medicos/{cmp}/asistentes/{id:int}/contrasena")]
         public async Task<IActionResult> RestablecerAsistente(string cmp, int id) => Ok(await _cuentas.RestablecerAsistente(Cmp(cmp), id));
 
-        [HttpPatch("medicos/{cmp}/asistentes/{id:int}/activo"), Authorize(Roles = Roles.GestionUsuarios)]
+        [HttpPatch("medicos/{cmp}/asistentes/{id:int}/activo")]
         public async Task<IActionResult> ActivarAsistente(string cmp, int id, [FromQuery] bool valor) => Ok(await _cuentas.ActivarAsistente(Cmp(cmp), id, valor));
 
         [HttpGet("pacientes")]
@@ -313,10 +334,10 @@ namespace Proy_back_QBD.Controllers
         [HttpPost("pacientes/{id:int}/verificar")]
         public async Task<IActionResult> Verificar(int id) => Ok(await _cuentas.Verificar(id, null));
 
-        [HttpPost("pacientes/{id:int}/contrasena"), Authorize(Roles = Roles.GestionUsuarios)]
+        [HttpPost("pacientes/{id:int}/contrasena")]
         public async Task<IActionResult> RestablecerPaciente(int id) => Ok(await _cuentas.RestablecerPaciente(id));
 
-        [HttpPatch("pacientes/{id:int}/activo"), Authorize(Roles = Roles.GestionUsuarios)]
+        [HttpPatch("pacientes/{id:int}/activo")]
         public async Task<IActionResult> ActivarPaciente(int id, [FromQuery] bool valor) => Ok(await _cuentas.ActivarPaciente(id, valor));
     }
 }

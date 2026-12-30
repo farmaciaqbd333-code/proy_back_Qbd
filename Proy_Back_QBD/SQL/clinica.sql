@@ -82,16 +82,43 @@ CREATE TABLE IF NOT EXISTS clinica_cita (
     tipo VARCHAR(30) NULL,
     valor NUMERIC(10,2) NULL,
     respuesta VARCHAR(500) NULL,
+    cobro_qbd BOOLEAN NOT NULL DEFAULT FALSE,
+    pagado NUMERIC(10,2) NOT NULL DEFAULT 0,
+    ingreso TIMESTAMP NULL,
+    usuario VARCHAR(200) NULL,
     fecha_creacion TIMESTAMP NOT NULL DEFAULT NOW(),
     fecha_modificacion TIMESTAMP NOT NULL DEFAULT NOW()
 );
 -- Tablas creadas antes de la agenda por horas
 ALTER TABLE clinica_cita ADD COLUMN IF NOT EXISTS tipo VARCHAR(30) NULL;
 ALTER TABLE clinica_cita ADD COLUMN IF NOT EXISTS valor NUMERIC(10,2) NULL;
+-- Tablas creadas antes de los cobros
+ALTER TABLE clinica_cita ADD COLUMN IF NOT EXISTS cobro_qbd BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE clinica_cita ADD COLUMN IF NOT EXISTS pagado NUMERIC(10,2) NOT NULL DEFAULT 0;
+ALTER TABLE clinica_cita ADD COLUMN IF NOT EXISTS ingreso TIMESTAMP NULL;
+ALTER TABLE clinica_cita ADD COLUMN IF NOT EXISTS usuario VARCHAR(200) NULL;
 CREATE INDEX IF NOT EXISTS idx_clinica_cita_fecha ON clinica_cita(fecha, cmp);
 CREATE INDEX IF NOT EXISTS idx_clinica_cita_paciente ON clinica_cita(paciente_id);
 -- Dos pacientes no pueden tomar la misma hora del mismo médico
 CREATE UNIQUE INDEX IF NOT EXISTS ux_clinica_cita_hora ON clinica_cita(cmp, fecha, hora) WHERE estado <> 'CANCELADA';
+
+-- Adelantos y saldos de las citas que cobra QBD. Un pago no se borra: se anula
+CREATE TABLE IF NOT EXISTS clinica_pago (
+    id SERIAL PRIMARY KEY,
+    cita_id INT NOT NULL REFERENCES clinica_cita(id),
+    fecha TIMESTAMP NOT NULL,
+    modalidad VARCHAR(30) NOT NULL,
+    operacion VARCHAR(60) NULL,
+    importe NUMERIC(10,2) NOT NULL CHECK (importe > 0),
+    usuario_id INT NOT NULL,
+    usuario VARCHAR(200) NULL,
+    anulado BOOLEAN NOT NULL DEFAULT FALSE,
+    motivo_anulacion VARCHAR(300) NULL,
+    anulado_por VARCHAR(200) NULL,
+    fecha_anulacion TIMESTAMP NULL
+);
+CREATE INDEX IF NOT EXISTS idx_clinica_pago_cita ON clinica_pago(cita_id);
+CREATE INDEX IF NOT EXISTS idx_clinica_pago_fecha ON clinica_pago(fecha);
 
 -- Datos del paciente que anota cada consultorio (otro médico no los ve)
 CREATE TABLE IF NOT EXISTS clinica_ficha (

@@ -93,6 +93,7 @@ namespace Proy_back_QBD.Data
         public DbSet<Proy_back_QBD.Models.Clinica.ClinicaAsistente> ClinicaAsistentes { get; set; }
         public DbSet<Proy_back_QBD.Models.Clinica.ClinicaPaciente> ClinicaPacientes { get; set; }
         public DbSet<Proy_back_QBD.Models.Clinica.ClinicaCita> ClinicaCitas { get; set; }
+        public DbSet<Proy_back_QBD.Models.Clinica.ClinicaPago> ClinicaPagos { get; set; }
         public DbSet<Proy_back_QBD.Models.Clinica.ClinicaFicha> ClinicaFichas { get; set; }
         public DbSet<Proy_back_QBD.Models.Clinica.ClinicaNotaDia> ClinicaNotasDia { get; set; }
         public DbSet<Proy_back_QBD.Models.Clinica.ClinicaTipoCita> ClinicaTiposCita { get; set; }

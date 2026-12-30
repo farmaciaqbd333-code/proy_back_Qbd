@@ -158,16 +158,16 @@ namespace Proy_back_QBD.Data
                 }
                 try
                 {
-                    // Tipo de usuario Asistente DT (Roles.AsistenteDT). Si ya existe no se toca: se le puede cambiar el nombre.
+                    // Tipos de usuario Asistente DT y Asistente Clínica (Roles). Si ya existen no se tocan: se les puede cambiar el nombre.
                     db.Database.ExecuteSqlRaw(@"
                         INSERT INTO tipos_usuario (id, nombre, fecha_creacion, fecha_modificacion)
                         OVERRIDING SYSTEM VALUE
-                        VALUES (10, 'Asistente DT', now(), now())
+                        VALUES (10, 'Asistente DT', now(), now()), (11, 'Asistente Clínica', now(), now())
                         ON CONFLICT (id) DO NOTHING;");
                 }
                 catch (Exception exAsistente)
                 {
-                    Console.WriteLine($"DB Auto-migration error (tipos_usuario Asistente DT): {exAsistente.Message}");
+                    Console.WriteLine($"DB Auto-migration error (tipos_usuario Asistente DT y Clínica): {exAsistente.Message}");
                 }
                 try
                 {

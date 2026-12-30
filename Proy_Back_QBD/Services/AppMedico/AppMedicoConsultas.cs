@@ -8,7 +8,7 @@ namespace Proy_back_QBD.Services.AppMedico
     public sealed record FilaMedicoCmp(int Id, string? Cmp, int SedeId, string? Nombre, string? Especialidad, string Tipo = TiposMedico.Medico);
 
     /// <summary>Paciente de una sede.</summary>
-    public sealed record FilaPaciente(int Id, string Nombre, string? Dni);
+    public sealed record FilaPaciente(int Id, string Nombre, string? Dni, string? Telefono);
 
     /// <summary>
     /// Consultas de la app de médicos separadas del servicio para poder revisar en pruebas
@@ -27,6 +27,13 @@ namespace Proy_back_QBD.Services.AppMedico
                     m.Persona != null ? m.Persona.NombreCompleto : null,
                     m.Especialidad != null ? m.Especialidad.Nombre : null, m.Tipo));
 
+        /// <summary>Todo el directorio, o solo esa fila.</summary>
+        public static IQueryable<FilaMedicoCmp> Directorio(ApiContext ctx, int? id = null) =>
+            ctx.Medicos.AsNoTracking().Where(m => id == null || m.Id == id)
+                .Select(m => new FilaMedicoCmp(m.Id ?? 0, m.Cmp, m.SedeId ?? 0,
+                    m.Persona != null ? m.Persona.NombreCompleto : null,
+                    m.Especialidad != null ? m.Especialidad.Nombre : null, m.Tipo));
+
         /// <summary>Personas del directorio (con seguimiento, para leer o cambiar el teléfono) de esas filas de médicos.</summary>
         public static IQueryable<Persona> PersonasDeMedicos(ApiContext ctx, IReadOnlyCollection<int> medicoIds)
         {
@@ -38,20 +45,21 @@ namespace Proy_back_QBD.Services.AppMedico
 
         /// <summary>
         /// Pacientes de la sede por documento exacto o por partes del nombre (todas deben estar, en cualquier orden).
-        /// <paramref name="palabras"/> va en mayúsculas y sin tildes (<see cref="AppMedicoReglas.SinTildes"/>).
+        /// <paramref name="empieza"/>: el documento puede estar incompleto. <paramref name="palabras"/> va en mayúsculas y sin tildes (<see cref="AppMedicoReglas.SinTildes"/>).
         /// </summary>
-        public static IQueryable<FilaPaciente> Pacientes(ApiContext ctx, int sedeId, string? documento, IEnumerable<string> palabras, int? id = null)
+        public static IQueryable<FilaPaciente> Pacientes(ApiContext ctx, int sedeId, string? documento, IEnumerable<string> palabras, int? id = null, bool empieza = false)
         {
             var query = ctx.Pacientes.AsNoTracking()
                 .Where(p => p.SedeId == sedeId && p.Persona != null && p.Persona.NombreCompleto != null && p.Persona.NombreCompleto != "");
             if (id != null) query = query.Where(p => p.Id == id);
-            if (documento != null) query = query.Where(p => p.Persona!.Dni == documento);
+            if (documento != null)
+                query = empieza ? query.Where(p => p.Persona!.Dni != null && p.Persona.Dni.StartsWith(documento)) : query.Where(p => p.Persona!.Dni == documento);
             foreach (var palabra in palabras)
                 query = query.Where(p => p.Persona!.NombreCompleto!.ToUpper()
                     .Replace("Á", "A").Replace("É", "E").Replace("Í", "I").Replace("Ó", "O").Replace("Ú", "U").Replace("Ü", "U").Replace("Ñ", "N")
                     .Contains(palabra));
             return query.OrderBy(p => p.Persona!.NombreCompleto).ThenBy(p => p.Id)
-                .Select(p => new FilaPaciente(p.Id ?? 0, p.Persona!.NombreCompleto!, p.Persona.Dni));
+                .Select(p => new FilaPaciente(p.Id ?? 0, p.Persona!.NombreCompleto!, p.Persona.Dni, p.Persona.Telefono));
         }
 
         /// <summary>Catálogo activo con los filtros de la app. <paramref name="soloIds"/> limita a esos productos (favoritos).</summary>

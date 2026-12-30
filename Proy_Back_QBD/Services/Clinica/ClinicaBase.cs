@@ -53,9 +53,22 @@ namespace Proy_back_QBD.Services.Clinica
             return c;
         }
 
+        /// <summary>
+        /// Con qué se identifica a un médico en la agenda: su CMP. En el directorio hay médicos sin CMP (vacío o con guiones);
+        /// a esos los distingue el id de su fila.
+        /// </summary>
+        protected static string Clave(FilaMedicoCmp f)
+        {
+            var cmp = AppMedicoReglas.NormalizarCmp(f.Cmp);
+            return cmp.Any(char.IsAsciiDigit) ? cmp : $"{SinCmp}{f.Id}";
+        }
+        private const string SinCmp = "SINCMP";
+
         protected async Task<FilaMedicoCmp?> Medico(string cmp)
         {
             if (_medicos.TryGetValue(cmp, out var m)) return m;
+            if (cmp.StartsWith(SinCmp, StringComparison.Ordinal))
+                return _medicos[cmp] = int.TryParse(cmp[SinCmp.Length..], out var fila) ? await AppMedicoConsultas.Directorio(Db, fila).FirstOrDefaultAsync() : null;
             var filas = cmp.Length == 0 ? new() : await AppMedicoConsultas.FilasDelCmp(Db, cmp).ToListAsync();
             return _medicos[cmp] = filas.Where(f => AppMedicoReglas.NormalizarCmp(f.Cmp) == cmp).OrderBy(f => f.Id).FirstOrDefault();
         }
@@ -73,6 +86,13 @@ namespace Proy_back_QBD.Services.Clinica
         /// <summary>El médico puede atender: tiene acceso activo y sigue en el directorio.</summary>
         protected async Task<bool> MedicoHabilitado(string cmp) =>
             await Db.MedicoAccesos.AsNoTracking().AnyAsync(a => a.Cmp == cmp && a.Activo) && await Medico(cmp) != null;
+
+        /// <summary>Si QBD cobra la consulta, el paciente entra cuando completó el pago y se marcó su ingreso.</summary>
+        protected static void ComprobarIngreso(ClinicaCita c)
+        {
+            if (c.CobroQbd && c.Ingreso == null)
+                throw new BadRequestException("Falta el ingreso del paciente: QBD lo marca cuando completa su pago.");
+        }
 
         protected static void SoloMedico(Profesional quien)
         {
@@ -106,6 +126,7 @@ namespace Proy_back_QBD.Services.Clinica
                     Cmp = c.Cmp, Medico = await NombreMedico(c.Cmp), Especialidad = (await Medico(c.Cmp))?.Especialidad,
                     PacienteId = c.PacienteId, Paciente = c.Paciente?.Nombre ?? "", Documento = c.Paciente?.Documento ?? "",
                     Telefono = c.Paciente?.Telefono, PacienteVerificado = c.Paciente?.Verificado ?? false,
+                    CobroQbd = !paraPaciente && c.CobroQbd, Pagado = paraPaciente ? 0 : c.Pagado, Ingreso = paraPaciente ? null : c.Ingreso, Usuario = paraPaciente ? null : c.Usuario,
                 });
             return res;
         }

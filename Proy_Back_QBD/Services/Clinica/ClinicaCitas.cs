@@ -35,9 +35,11 @@ namespace Proy_back_QBD.Services.Clinica
         }
 
         /// <summary>Reemplaza el horario. Las citas ya reservadas no se tocan.</summary>
-        public async Task<AgendaDto> GuardarAgenda(string cmp, AgendaDto req)
+        /// <param name="personal">QBD pone el horario de cualquier médico del directorio; las reservas web sí necesitan acceso al portal.</param>
+        public async Task<AgendaDto> GuardarAgenda(string cmp, AgendaDto req, bool personal = false)
         {
-            if (!await MedicoHabilitado(cmp)) throw new BadRequestException("El médico no tiene acceso activo al portal.");
+            if (personal && await Medico(cmp) == null) throw new NotFoundException("No se encontró el médico en el directorio.");
+            if ((!personal || req.Activa) && !await MedicoHabilitado(cmp)) throw new BadRequestException("El médico no tiene acceso activo al portal.");
             if (!ClinicaReglas.Duraciones.Contains(req.DuracionMin))
                 throw new BadRequestException($"La duración debe ser {string.Join(", ", ClinicaReglas.Duraciones)} minutos.");
             var tramos = (req.Horario ?? new()).Select(t => new ClinicaHorario { Cmp = cmp, DiaSemana = t.DiaSemana, Desde = t.Desde, Hasta = t.Hasta, SedeId = t.SedeId }).ToList();
@@ -206,13 +208,6 @@ namespace Proy_back_QBD.Services.Clinica
             return new CitaSinCuentaRes { Fecha = c.Fecha, Hora = c.Hora, Medico = c.Medico, Lugar = c.Lugar };
         }
 
-        /// <summary>El consultorio o QBD reserva para un paciente; si no existe lo registra (sin cuenta web).</summary>
-        public async Task<CitaRes> ReservarPara(CitaPacienteReq req, string origen)
-        {
-            var p = await PacientePara(req);
-            return await Crear(p, req, origen, soloPublicos: false);
-        }
-
         private async Task<ClinicaPaciente> PacientePara(CitaPacienteReq req, DateOnly? nacimiento = null, string? correo = null)
         {
             var doc = Documento(req.Documento);
@@ -320,6 +315,7 @@ namespace Proy_back_QBD.Services.Clinica
             var mover = req.Fecha != null && req.Hora != null;
             var (fecha, hora, sede) = mover ? (req.Fecha!.Value, req.Hora!.Value, req.SedeId) : (c.Fecha, c.Hora, c.SedeId);
             var duracion = req.DuracionMin ?? c.DuracionMin;
+            if (c.CobroQbd && valor != c.Valor) throw new BadRequestException("El valor de esta cita lo cobra QBD y no se puede cambiar aquí.");
             if (mover || duracion != c.DuracionMin)
             {
                 if (!EstadosCita.Abierta(c.Estado)) throw new BadRequestException($"La cita ya está {c.Estado.ToLowerInvariant()} y no se puede mover.");
@@ -395,6 +391,10 @@ namespace Proy_back_QBD.Services.Clinica
             var deshacer = cmp != null && c.Estado == EstadosCita.NoAsistio && estado == EstadosCita.Confirmada;
             if (!EstadosCita.Abierta(c.Estado) && !deshacer) throw new BadRequestException($"La cita ya está {c.Estado.ToLowerInvariant()} y no se puede cambiar.");
             if (estado is EstadosCita.Atendida or EstadosCita.NoAsistio && c.Fecha > Hoy()) throw new BadRequestException("La cita todavía no ha pasado.");
+            if (cmp == null && estado == EstadosCita.Confirmada && c is not { Pagado: > 0 } and not { Valor: 0 })
+                throw new BadRequestException("La cita se confirma al registrar el adelanto.");
+            if (estado == EstadosCita.Atendida) ComprobarIngreso(c);
+            if (estado == EstadosCita.NoAsistio && c.Ingreso != null) throw new BadRequestException("El paciente ya ingresó a la consulta.");
             var respuesta = Texto(req.Respuesta, 500, "Mensaje");
             if (estado == EstadosCita.Cancelada && respuesta == null) throw new BadRequestException("Escribe el motivo: el paciente lo verá.");
             c.Estado = estado;

@@ -143,9 +143,43 @@ namespace Proy_back_QBD.Models.Clinica
         [Column("valor", TypeName = "numeric(10,2)")] public decimal? Valor { get; set; }
         /// <summary>Mensaje del consultorio para el paciente.</summary>
         [Column("respuesta")] public string? Respuesta { get; set; }
+        /// <summary>QBD cobra la consulta: el paciente entra solo cuando completa el pago y se marca su ingreso.</summary>
+        [Column("cobro_qbd")] public bool CobroQbd { get; set; }
+        /// <summary>Suma de los pagos sin anular. Se comprueba al guardar para que dos cobros a la vez no se pisen.</summary>
+        [Column("pagado", TypeName = "numeric(10,2)"), ConcurrencyCheck] public decimal Pagado { get; set; }
+        /// <summary>Cuándo entró a la consulta.</summary>
+        [Column("ingreso")] public DateTime? Ingreso { get; set; }
+        /// <summary>Quién la registró en el sistema de QBD.</summary>
+        [Column("usuario")] public string? Usuario { get; set; }
         [Column("fecha_creacion")] public DateTime FechaCreacion { get; set; }
         [Column("fecha_modificacion")] public DateTime FechaModificacion { get; set; }
         [ForeignKey(nameof(PacienteId))] public ClinicaPaciente? Paciente { get; set; }
+    }
+
+    /// <summary>Adelanto o saldo de una cita que cobra QBD. No se borra: se anula con un motivo.</summary>
+    [Table("clinica_pago")]
+    public class ClinicaPago
+    {
+        [Key, Column("id")] public int Id { get; set; }
+        [Column("cita_id")] public int CitaId { get; set; }
+        [Column("fecha")] public DateTime Fecha { get; set; }
+        [Column("modalidad")] public string Modalidad { get; set; } = "";
+        [Column("operacion")] public string? Operacion { get; set; }
+        [Column("importe", TypeName = "numeric(10,2)")] public decimal Importe { get; set; }
+        [Column("usuario_id")] public int UsuarioId { get; set; }
+        [Column("usuario")] public string? Usuario { get; set; }
+        [Column("anulado")] public bool Anulado { get; set; }
+        [Column("motivo_anulacion")] public string? MotivoAnulacion { get; set; }
+        [Column("anulado_por")] public string? AnuladoPor { get; set; }
+        [Column("fecha_anulacion")] public DateTime? FechaAnulacion { get; set; }
+        [ForeignKey(nameof(CitaId))] public ClinicaCita? Cita { get; set; }
+    }
+
+    /// <summary>Las mismas de Reporte de Caja.</summary>
+    public static class ModalidadesPago
+    {
+        public const string Efectivo = "Efectivo";
+        public static readonly string[] Todas = { Efectivo, "Yape", "Plin", "Transferencia", "Tarjeta de Crédito", "Tarjeta de Débito", "Depósito" };
     }
 
     /// <summary>Tipo de cita que define cada médico: al elegirlo se llenan el valor y la duración.</summary>
@@ -171,6 +205,12 @@ namespace Proy_back_QBD.Models.Clinica
             ("Consulta", "#0076be"), ("Primera consulta", "#7c3aed"), ("Control", "#0f9d8a"),
             ("Procedimiento", "#d97706"), ("Sesión", "#c026d3"), ("Urgencia", "#e5484d"),
         };
+    }
+
+    /// <summary>Tipos con que QBD registra las citas, además de los del médico.</summary>
+    public static class TiposCitaQbd
+    {
+        public static readonly string[] Todos = { "Cita", "Control", "Pos Operatorio", "Primera Consulta", "Procedimiento", "Regreso", "Sesión", "Urgencia" };
     }
 
     public static class EstadosCita

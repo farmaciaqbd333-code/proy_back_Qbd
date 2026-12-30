@@ -141,11 +141,12 @@ namespace Proy_back_QBD.Services.Clinica
                 .Select(f => new PacienteBusquedaRes { Id = f.Id, Nombre = f.Nombre.Trim(), Documento = AppMedicoReglas.OcultarDocumento(f.Dni) }).ToList();
         }
 
-        /// <summary>Datos de un paciente de la sede para su cita. Solo si es de una sede del médico y su documento sirve.</summary>
-        public async Task<PacienteElegidoRes> PacienteDeSede(string cmp, int pacienteId)
+        /// <summary>Datos de un paciente de la sede para su cita, si su documento sirve.</summary>
+        /// <param name="cmp">Solo de las sedes de ese médico; null = de cualquiera (personal de QBD).</param>
+        public async Task<PacienteElegidoRes> PacienteDeSede(string? cmp, int pacienteId)
         {
-            var sedes = await SedesDe(cmp);
-            var p = await Db.Pacientes.AsNoTracking().Where(x => x.Id == pacienteId && sedes.Contains(x.SedeId) && x.Persona != null)
+            var sedes = cmp == null ? new List<int>() : await SedesDe(cmp);
+            var p = await Db.Pacientes.AsNoTracking().Where(x => x.Id == pacienteId && (cmp == null || sedes.Contains(x.SedeId)) && x.Persona != null)
                 .Select(x => new { x.Persona!.Dni, x.Persona.NombreCompleto, x.Persona.Telefono }).FirstOrDefaultAsync()
                 ?? throw new BadRequestException("Ese paciente no está registrado en tu sede. Búscalo de nuevo.");
             var doc = (p.Dni ?? "").Replace(" ", "").ToUpperInvariant();
