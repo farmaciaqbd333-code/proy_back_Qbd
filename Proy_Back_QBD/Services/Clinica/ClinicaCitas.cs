@@ -290,6 +290,7 @@ namespace Proy_back_QBD.Services.Clinica
             if (req.FechaNacimiento is { } f && (f > Hoy() || f.Year < 1900)) throw new BadRequestException("Revisa la fecha de nacimiento.");
             var (tipo, valor, motivo) = (await Tipo(cmp, req.Tipo), Precio(req.Valor), Texto(req.Motivo, 500, "Nota"));
             var duracion = req.DuracionMin ?? await Db.ClinicaAgendas.Where(a => a.Cmp == cmp).Select(a => (int?)a.DuracionMin).FirstOrDefaultAsync() ?? 30;
+            if (req.PacienteSedeId is { } deSede) await TomarDeSede(cmp, deSede, req);
             var p = await PacientePara(req, req.FechaNacimiento, req.Correo);
             await ValidarHora(cmp, p.Id, req.Fecha, req.Hora, duracion, req.SedeId, req.HoraEspecial);
             var ahora = Ahora();

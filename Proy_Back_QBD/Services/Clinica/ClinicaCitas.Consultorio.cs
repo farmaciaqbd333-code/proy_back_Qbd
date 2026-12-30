@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using proy_back_Qbd.Exceptions;
+using Proy_back_QBD.Dto.AppMedico;
 using Proy_back_QBD.Dto.Clinica;
 using Proy_back_QBD.Models.Clinica;
 using Proy_back_QBD.Services.AppMedico;
@@ -100,6 +101,73 @@ namespace Proy_back_QBD.Services.Clinica
             LlenarFicha(f, req.Ficha);
             await Db.SaveChangesAsync();
             return await Ficha(cmp, pacienteId);
+        }
+
+        // ===================== Pacientes de la sede =====================
+
+        /// <summary>Sedes donde el médico figura en el directorio.</summary>
+        private async Task<List<int>> SedesDe(string cmp) =>
+            (await AppMedicoConsultas.FilasDelCmp(Db, cmp).ToListAsync())
+                .Where(f => f.SedeId > 0 && AppMedicoReglas.NormalizarCmp(f.Cmp) == cmp).Select(f => f.SedeId).Distinct().ToList();
+
+        /// <summary>
+        /// Pacientes de las sedes del médico, por nombre o documento completo, que aún no están en su lista.
+        /// Pocos por búsqueda y con el documento oculto: alcanza para elegirlos, no para descargar el padrón de la sede.
+        /// </summary>
+        public async Task<List<PacienteBusquedaRes>> PacientesDeSede(string cmp, string? texto)
+        {
+            var t = AppMedicoReglas.Limpiar(texto) ?? "";
+            string? documento = null;
+            var palabras = Array.Empty<string>();
+            if (t.Any(char.IsAsciiDigit))
+            {
+                documento = t.Replace(" ", "").ToUpperInvariant();
+                if (!AppMedicoReglas.DocumentoValido(documento)) return new();
+            }
+            else
+            {
+                palabras = AppMedicoReglas.SinTildes(t).Split(' ', StringSplitOptions.RemoveEmptyEntries).Distinct().Take(6).ToArray();
+                if (palabras.Sum(p => p.Length) < AppMedicoReglas.MinBusquedaPaciente) return new();
+            }
+            var filas = new List<FilaPaciente>();
+            foreach (var sede in await SedesDe(cmp))
+                filas.AddRange(await AppMedicoConsultas.Pacientes(Db, sede, documento, palabras).Take(AppMedicoReglas.MaxPacientes).ToListAsync());
+
+            var documentos = filas.Select(f => f.Dni).ToList();
+            var propios = await PacientesDe(cmp).Where(p => documentos.Contains(p.Documento)).Select(p => p.Documento).ToListAsync();
+            return filas.Where(f => f.Dni == null || !propios.Contains(f.Dni))
+                .DistinctBy(f => (f.Dni, AppMedicoReglas.SinTildes(f.Nombre.Trim())))
+                .OrderBy(f => f.Nombre.Trim()).Take(AppMedicoReglas.MaxPacientes)
+                .Select(f => new PacienteBusquedaRes { Id = f.Id, Nombre = f.Nombre.Trim(), Documento = AppMedicoReglas.OcultarDocumento(f.Dni) }).ToList();
+        }
+
+        /// <summary>Completa la cita con los datos del paciente de la sede. Solo sirve si es de una sede del médico.</summary>
+        private async Task TomarDeSede(string cmp, int pacienteId, CitaAgendaReq req)
+        {
+            var sedes = await SedesDe(cmp);
+            var p = await Db.Pacientes.AsNoTracking().Where(x => x.Id == pacienteId && sedes.Contains(x.SedeId) && x.Persona != null)
+                .Select(x => new { x.Persona!.Dni, x.Persona.NombreCompleto, x.Persona.Telefono }).FirstOrDefaultAsync()
+                ?? throw new BadRequestException("Ese paciente no está registrado en tu sede. Búscalo de nuevo.");
+            var doc = (p.Dni ?? "").Replace(" ", "").ToUpperInvariant();
+            if (!AppMedicoReglas.DocumentoValido(doc))
+                throw new BadRequestException("Este paciente no tiene un documento válido en QBD. Regístralo con «+ Nuevo».");
+            // En el directorio hay documentos de relleno (11111111): la cita no debe caer en otra persona
+            var registrado = await Db.ClinicaPacientes.Where(x => x.Documento == doc).Select(x => x.Nombre).FirstOrDefaultAsync();
+            if (registrado != null && !MismaPersona(registrado, p.NombreCompleto))
+                throw new BadRequestException("El documento de este paciente ya está a nombre de otra persona. Pide a QBD que lo corrija o regístralo con «+ Nuevo».");
+            req.Documento = doc;
+            req.Nombre = p.NombreCompleto;
+            var telefono = AppMedicoReglas.Limpiar(p.Telefono);
+            req.Telefono = AppMedicoReglas.TelefonoValido(telefono) ? telefono : null;
+        }
+
+        /// <summary>Mismo nombre aunque cambien el orden, las tildes o falte alguno: comparten dos palabras (o la única que hay).</summary>
+        private static bool MismaPersona(string? a, string? b)
+        {
+            static HashSet<string> Palabras(string? n) => AppMedicoReglas.SinTildes(n ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
+            var (x, y) = (Palabras(a), Palabras(b));
+            var minimo = Math.Min(2, Math.Min(x.Count, y.Count));
+            return minimo > 0 && x.Intersect(y).Count() >= minimo;
         }
 
         // ===================== Tipos de cita =====================

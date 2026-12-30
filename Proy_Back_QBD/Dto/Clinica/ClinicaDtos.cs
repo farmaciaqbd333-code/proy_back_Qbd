@@ -140,7 +140,11 @@ namespace Proy_back_QBD.Dto.Clinica
         public string? Correo { get; set; }
         /// <summary>Solo se guarda si el consultorio aún no tiene ficha del paciente.</summary>
         public FichaDatos? Ficha { get; set; }
+        /// <summary>Paciente elegido de los de la sede: el servidor toma de ahí el documento, el nombre y el teléfono.</summary>
+        public int? PacienteSedeId { get; set; }
     }
+
+    public class TextoBuscarReq { public string? Texto { get; set; } }
 
     /// <summary>Cambios a una cita. Fecha y hora null = no se mueve.</summary>
     public class CitaEditarReq

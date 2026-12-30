@@ -196,6 +196,14 @@ namespace Proy_back_QBD.Controllers
         [HttpGet("pacientes")]
         public async Task<IActionResult> Pacientes([FromQuery] string? texto) => Ok(await _cuentas.Pacientes(texto, _yo.Cmp));
 
+        /// <summary>Pacientes de Gestión de Pedidos en las sedes del médico, para darles una cita. Por POST: el texto no queda en la URL.</summary>
+        [HttpPost("pacientes/sede")]
+        public async Task<IActionResult> PacientesDeSede([FromBody] TextoBuscarReq req)
+        {
+            if (!_limite.Permitir($"clinica-sede:{_yo.EsAsistente}:{_yo.CuentaId}")) throw new BadRequestException("Demasiadas búsquedas. Espera un minuto.");
+            return Ok(await _citas.PacientesDeSede(_yo.Cmp, req.Texto));
+        }
+
         [HttpPost("pacientes/documento")]
         public async Task<IActionResult> PorDocumento([FromBody] ClinicaLoginReq req)
         {

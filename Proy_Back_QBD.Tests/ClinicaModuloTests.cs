@@ -513,6 +513,8 @@ public class ClinicaModuloTests
         await Probar(() => citas.CambiarEstado(1, Ana, new CitaEstadoReq { Estado = "CONFIRMADA" }));
         await Probar(() => citas.Reservar(p, Pedir(Ana)));
         await Probar(() => citas.Registrar(Ana, new CitaAgendaReq { Documento = "12345678", Nombre = "Rosa", Fecha = Manana, Hora = new(9, 0), SedeId = 1 }));
+        await Probar(() => citas.Registrar(Ana, new CitaAgendaReq { PacienteSedeId = 1, Fecha = Manana, Hora = new(9, 0), SedeId = 1 }));
+        await Probar(() => citas.PacientesDeSede(Ana, "rosa"));
         await Probar(() => citas.Editar(Ana, 1, new CitaEditarReq { Fecha = Manana, Hora = new(9, 0), SedeId = 1 }));
         await Probar(() => citas.Bloquear(Ana, new BloqueoReq { Fecha = Manana, Bloquear = true }));
         await Probar(() => citas.Ficha(Ana, 1));
@@ -570,6 +572,40 @@ public class ClinicaModuloTests
         await e.Ctx.SaveChangesAsync();
         await Falla(() => e.Citas.CambiarEstado(c.Id, null, new CitaEstadoReq { Estado = "CONFIRMADA" }));
         Assert.Equal("CONFIRMADA", (await e.Citas.CambiarEstado(c.Id, Ana, new CitaEstadoReq { Estado = "CONFIRMADA" })).Estado);
+    }
+
+    [Fact]
+    public async Task PacientesDeSede_SeBuscanYSeCitan_SoloEnLasSedesDelMedico()
+    {
+        var e = await Crear();
+        e.Ctx.Personas.AddRange(
+            new Persona { Id = 50, NombreCompleto = " José Peña Díaz ", Dni = "40112233", Telefono = "999111222" },
+            new Persona { Id = 51, NombreCompleto = "JOSE LEJANO", Dni = "40445566" },
+            new Persona { Id = 52, NombreCompleto = "JOSEFA RELLENO", Dni = "11111111" },
+            new Persona { Id = 53, NombreCompleto = "JOSE SIN DOCUMENTO", Dni = "767SN" });
+        foreach (var (id, persona, sede) in new[] { (500, 50, 1), (501, 51, 2), (502, 52, 1), (503, 53, 1) })
+            e.Ctx.Pacientes.Add(new Paciente { Id = id, PersonaId = persona, SedeId = sede, CreadorId = 1, ModificadorId = 1 });
+        await e.Ctx.SaveChangesAsync();
+        await e.Citas.GuardarAgenda(Ana, Agenda());
+        async Task<int[]> Ids(string t) => (await e.Citas.PacientesDeSede(Ana, t)).Select(p => p.Id).ToArray();
+        CitaAgendaReq Req(int paciente, int minuto = 0) => new() { PacienteSedeId = paciente, Fecha = Manana, Hora = new(9, minuto), SedeId = 1 };
+        Task Falla(int paciente) => Assert.ThrowsAsync<BadRequestException>(() => e.Citas.Registrar(Ana, Req(paciente, 30)));
+
+        Assert.Equal(new[] { 500, 502, 503 }, (await Ids("jose")).Order());                       // 501 es de otra sede
+        Assert.Equal(new[] { 500 }, await Ids("pena jose"));
+        Assert.Equal("•••••233", Assert.Single(await e.Citas.PacientesDeSede(Ana, "40112233")).Documento);
+        foreach (var nada in new[] { "jo", "4011", "40445566", " " }) Assert.Empty(await Ids(nada));
+
+        var cita = await e.Citas.Registrar(Ana, Req(500));
+        Assert.Equal(("JOSÉ PEÑA DÍAZ", "40112233", "999111222"), (cita.Paciente, cita.Documento, cita.Telefono));
+        Assert.Empty(await Ids("pena jose"));                                                      // ya está en su propia lista
+        Assert.Single(await e.Cuentas.Pacientes("40112233", Ana));
+
+        await Paciente(e, "11111111");                                                             // Rosa Quispe usa ese documento
+        await Falla(502);
+        await Falla(501);
+        await Falla(503);
+        Assert.Equal(1, await e.Ctx.ClinicaCitas.CountAsync());
     }
 
     [Fact]
