@@ -28,6 +28,15 @@ namespace Proy_back_QBD.Data
                 }
                 try
                 {
+                    // Casilla "Dar acceso a Clínica" de Control de Usuarios
+                    db.Database.ExecuteSqlRaw(@"ALTER TABLE IF EXISTS usuarios ADD COLUMN IF NOT EXISTS acceso_clinica boolean NOT NULL DEFAULT false;");
+                }
+                catch (Exception exAccesoClinica)
+                {
+                    Console.WriteLine($"DB Auto-migration error (usuarios.acceso_clinica): {exAccesoClinica.Message}");
+                }
+                try
+                {
                     // Cálculo de pago por colaborador y mes (solo se crea si no existe)
                     db.Database.ExecuteSqlRaw(@"
                         CREATE TABLE IF NOT EXISTS calculos_pago (

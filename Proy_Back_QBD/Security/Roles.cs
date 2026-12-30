@@ -14,7 +14,7 @@ namespace Proy_back_QBD.Security
         public const int S1 = 9;
         /// <summary>Asistente del Director Técnico: entra a los mismos módulos que él, sin gestionar usuarios.</summary>
         public const int AsistenteDT = 10;
-        /// <summary>Único rol que entra al módulo Clínica (citas, cobros y caja). No entra a los demás módulos.</summary>
+        /// <summary>Solo entra al módulo Clínica (citas, cobros y caja), no a los demás.</summary>
         public const int AsistenteClinica = 11;
 
         /// <summary>
@@ -23,8 +23,12 @@ namespace Proy_back_QBD.Security
         /// </summary>
         public const string GestionUsuarios = "1,8,9";
 
-        /// <summary>Módulo Clínica: <see cref="AsistenteClinica"/> y nadie más.</summary>
-        public const string Clinica = "11";
+        /// <summary>Política del módulo Clínica: ver <see cref="PuedeEntrarClinica"/>.</summary>
+        public const string PoliticaClinica = "ModuloClinica";
+
+        /// <summary>Entra a Clínica el <see cref="AsistenteClinica"/> y quien tenga marcada la casilla "Dar acceso a Clínica".</summary>
+        public static bool PuedeEntrarClinica(System.Security.Claims.ClaimsPrincipal user) =>
+            JwtTokens.Rol(user) == AsistenteClinica || user.HasClaim(JwtTokens.ClaimAccesoClinica, "1");
 
         /// <summary>Solo el administrador.</summary>
         public const string SoloAdmin = "1";

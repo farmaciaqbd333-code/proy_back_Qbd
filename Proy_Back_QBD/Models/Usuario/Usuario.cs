@@ -62,6 +62,9 @@ namespace Proy_back_QBD.Models
         public string? Codigo { get; set; }
         [Column("id_general")]
         public int? IdGeneral { get; set; }
+        /// <summary>Casilla "Dar acceso a Clínica": entra a ese módulo además de los de su rol.</summary>
+        [Column("acceso_clinica")]
+        public bool AccesoClinica { get; set; }
         [JsonIgnore]
         public List<Asistencia>? AsistenciasCreadas { get; set; }
         [JsonIgnore]

@@ -259,7 +259,7 @@ namespace Proy_back_QBD.Controllers
     }
 
     /// <summary>Equipo QBD (token del sistema). Módulo Clínica del sistema: citas, cobros, caja, horarios y cuentas. NO ve historias clínicas ni recetas.</summary>
-    [ApiController, Route("api/clinica/admin"), Authorize(Roles = Roles.Clinica)]
+    [ApiController, Route("api/clinica/admin"), Authorize(Policy = Roles.PoliticaClinica)]
     public class ClinicaAdminController : ControllerBase
     {
         private readonly ClinicaCuentas _cuentas;

@@ -191,6 +191,7 @@ public class UsuarioController : ControllerBase
         sedeId = u.SedeId,
         personaId = u.PersonaId,
         idGeneral = u.IdGeneral,
+        accesoClinica = u.AccesoClinica,
         estado = u.Estado,
     };
 }

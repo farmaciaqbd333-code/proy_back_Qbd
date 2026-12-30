@@ -21,6 +21,8 @@ namespace Proy_back_QBD.Security
         public const string ClaimSede = "sede";
         /// <summary>Nombre del claim con el acceso a Central (idGeneral).</summary>
         public const string ClaimIdGeneral = "idGeneral";
+        /// <summary>Nombre del claim con el acceso al módulo Clínica ("1" = lo tiene).</summary>
+        public const string ClaimAccesoClinica = "accesoClinica";
 
         /// <summary>Duración de la sesión.</summary>
         public static readonly TimeSpan Duracion = TimeSpan.FromHours(12);
@@ -38,6 +40,7 @@ namespace Proy_back_QBD.Security
                 new(ClaimRol, (usuario.TipoId ?? 0).ToString()),
                 new(ClaimSede, (usuario.SedeId ?? 0).ToString()),
                 new(ClaimIdGeneral, (usuario.IdGeneral ?? 0).ToString()),
+                new(ClaimAccesoClinica, usuario.AccesoClinica ? "1" : "0"),
                 new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("N")),
             };
             if (!string.IsNullOrWhiteSpace(usuario.NombreCompleto))
@@ -72,6 +75,7 @@ namespace Proy_back_QBD.Security
                 new(ClaimRol, Valor(ClaimRol)),
                 new(ClaimSede, Valor(ClaimSede)),
                 new(ClaimIdGeneral, Valor(ClaimIdGeneral)),
+                new(ClaimAccesoClinica, Valor(ClaimAccesoClinica)),
                 new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("N")),
             };
             var nombre = user.FindFirst("nombre")?.Value;

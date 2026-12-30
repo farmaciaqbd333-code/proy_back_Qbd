@@ -57,6 +57,7 @@ namespace Proy_back_QBD.Services
                 SedeId = usuario.Sede?.Id ?? usuario.SedeId,
                 Id = usuario.Id,
                 IdGeneral = usuario.IdGeneral,
+                AccesoClinica = usuario.AccesoClinica,
                 Estado = usuario.Estado,
                 // Con horario rotativo, la salida de hoy
                 HorarioSalida = HorarioDe(usuario).DelDia(DateOnly.FromDateTime(EstadoTurno.AhoraLima())).Salida ?? usuario.HorarioSalida,
@@ -160,7 +161,9 @@ namespace Proy_back_QBD.Services
                 usuario.HorariosDia = nuevos;
             }
             var contrasenaAnterior = usuario.Contrasena;
+            var accesoClinica = request.AccesoClinica ?? usuario.AccesoClinica; // null = el cliente no lo envió
             _mapper.Map(request, usuario);
+            usuario.AccesoClinica = accesoClinica;
             // Contraseña vacía = no se cambia; una nueva se guarda tal cual
             usuario.Contrasena = string.IsNullOrWhiteSpace(request.Contrasena)
                 ? contrasenaAnterior
@@ -216,6 +219,7 @@ namespace Proy_back_QBD.Services
             {
                 Id = a.Id,
                 IdGeneral = a.IdGeneral,
+                AccesoClinica = a.AccesoClinica,
                 Contrasena = a.Contrasena, // visible para quien gestiona usuarios (el controlador la oculta a los demás)
                 HorarioEntrada = a.HorarioEntrada,
                 HorarioAlmuerzo = a.HorarioAlmuerzo,
@@ -303,6 +307,7 @@ namespace Proy_back_QBD.Services
             {
                 Id = a.Id,
                 IdGeneral = a.IdGeneral,
+                AccesoClinica = a.AccesoClinica,
                 Contrasena = a.Contrasena, // visible para quien gestiona usuarios (el controlador la oculta a los demás)
                 HorarioEntrada = a.HorarioEntrada,
                 HorarioAlmuerzo = a.HorarioAlmuerzo,

@@ -94,6 +94,9 @@ namespace Proy_back_QBD.DependencyInjection
                 options.FallbackPolicy = new AuthorizationPolicyBuilder()
                     .RequireAuthenticatedUser()
                     .Build();
+                options.AddPolicy(Roles.PoliticaClinica, p => p
+                    .RequireAuthenticatedUser()
+                    .RequireAssertion(c => Roles.PuedeEntrarClinica(c.User)));
                 options.AddPolicy(AppMedicoTokens.Politica, p => p
                     .AddAuthenticationSchemes(AppMedicoTokens.Esquema)
                     .RequireAuthenticatedUser()

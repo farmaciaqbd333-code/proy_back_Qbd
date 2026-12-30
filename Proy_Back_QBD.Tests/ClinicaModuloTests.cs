@@ -742,13 +742,46 @@ public class ClinicaModuloTests
     }
 
     [Fact]
-    public void ModuloQbd_SoloEntraElAsistenteClinica()
+    public void ModuloQbd_EntraElAsistenteClinicaOQuienTengaLaCasilla()
     {
         var tipo = typeof(Proy_back_QBD.Controllers.ClinicaAdminController);
         var permisos = tipo.GetCustomAttributes(typeof(Microsoft.AspNetCore.Authorization.AuthorizeAttribute), true)
             .Concat(tipo.GetMethods().SelectMany(m => m.GetCustomAttributes(typeof(Microsoft.AspNetCore.Authorization.AuthorizeAttribute), true)))
-            .Cast<Microsoft.AspNetCore.Authorization.AuthorizeAttribute>().Select(a => a.Roles).ToList();
-        Assert.Equal(new[] { Roles.AsistenteClinica.ToString() }, permisos);
+            .Cast<Microsoft.AspNetCore.Authorization.AuthorizeAttribute>().Select(a => a.Policy).ToList();
+        Assert.Equal(new[] { Roles.PoliticaClinica }, permisos);
+
+        var clave = new string('x', 40);
+        System.Security.Claims.ClaimsPrincipal Sesion(int rol, bool casilla, bool renovada)
+        {
+            var token = JwtTokens.Generar(new() { Id = 7, TipoId = rol, AccesoClinica = casilla }, clave).Token;
+            var leer = new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler();
+            var user = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(leer.ReadJwtToken(token).Claims, "test"));
+            return !renovada ? user : new(new System.Security.Claims.ClaimsIdentity(leer.ReadJwtToken(JwtTokens.Renovar(user, clave).Token).Claims, "test"));
+        }
+        foreach (var renovada in new[] { false, true })
+        {
+            Assert.True(Roles.PuedeEntrarClinica(Sesion(Roles.AsistenteClinica, false, renovada)));
+            Assert.True(Roles.PuedeEntrarClinica(Sesion(Roles.AsesorVentas, true, renovada)));
+            Assert.False(Roles.PuedeEntrarClinica(Sesion(Roles.AsesorVentas, false, renovada)));
+            Assert.False(Roles.PuedeEntrarClinica(Sesion(Roles.Admin, false, renovada)));
+        }
+    }
+
+    [Fact]
+    public async Task Usuario_LaCasillaDeClinicaSeGuardaYNoSePierdeSiNoLlega()
+    {
+        using var ctx = new ApiContext(new DbContextOptionsBuilder<ApiContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        ctx.Usuarios.Add(new Usuario { Id = 7, Codigo = "ELE", Contrasena = "x", TipoId = Roles.AsesorVentas, IdGeneral = 1, Persona = new Persona { Id = 7, NombreCompleto = "ELENA PRUEBA" } });
+        await ctx.SaveChangesAsync();
+        var mapa = new AutoMapper.MapperConfiguration(c => c.AddMaps(typeof(UserService).Assembly)).CreateMapper();
+        var servicio = new UserService(ctx, mapa);
+        async Task<Usuario> Guardar(bool? casilla) => (await servicio.Actualizar(7, new() { TipoId = Roles.AsesorVentas, SedeId = 1, IdGeneral = 1, AccesoClinica = casilla, Persona = new() { NombreCompleto = "ELENA PRUEBA" } }))!;
+
+        Assert.True((await Guardar(true)).AccesoClinica);
+        Assert.True((await Guardar(null)).AccesoClinica);
+        var ultimo = await Guardar(false);
+        Assert.False(ultimo.AccesoClinica);
+        Assert.Equal(1, ultimo.IdGeneral);
     }
 
     [Fact]
