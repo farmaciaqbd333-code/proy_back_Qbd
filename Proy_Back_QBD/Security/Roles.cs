@@ -26,9 +26,9 @@ namespace Proy_back_QBD.Security
         /// <summary>Política del módulo Clínica: ver <see cref="PuedeEntrarClinica"/>.</summary>
         public const string PoliticaClinica = "ModuloClinica";
 
-        /// <summary>Entra a Clínica el <see cref="AsistenteClinica"/> y quien tenga marcada la casilla "Dar acceso a Clínica".</summary>
+        /// <summary>Entran a Clínica <see cref="Admin"/>, <see cref="AsistenteClinica"/> y quien tenga marcada la casilla "Dar acceso a Clínica".</summary>
         public static bool PuedeEntrarClinica(System.Security.Claims.ClaimsPrincipal user) =>
-            JwtTokens.Rol(user) == AsistenteClinica || user.HasClaim(JwtTokens.ClaimAccesoClinica, "1");
+            JwtTokens.Rol(user) is Admin or AsistenteClinica || user.HasClaim(JwtTokens.ClaimAccesoClinica, "1");
 
         /// <summary>Solo el administrador.</summary>
         public const string SoloAdmin = "1";

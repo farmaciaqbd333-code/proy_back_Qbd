@@ -742,7 +742,7 @@ public class ClinicaModuloTests
     }
 
     [Fact]
-    public void ModuloQbd_EntraElAsistenteClinicaOQuienTengaLaCasilla()
+    public void ModuloQbd_EntranAdminAsistenteClinicaYQuienTengaLaCasilla()
     {
         var tipo = typeof(Proy_back_QBD.Controllers.ClinicaAdminController);
         var permisos = tipo.GetCustomAttributes(typeof(Microsoft.AspNetCore.Authorization.AuthorizeAttribute), true)
@@ -763,7 +763,7 @@ public class ClinicaModuloTests
             Assert.True(Roles.PuedeEntrarClinica(Sesion(Roles.AsistenteClinica, false, renovada)));
             Assert.True(Roles.PuedeEntrarClinica(Sesion(Roles.AsesorVentas, true, renovada)));
             Assert.False(Roles.PuedeEntrarClinica(Sesion(Roles.AsesorVentas, false, renovada)));
-            Assert.False(Roles.PuedeEntrarClinica(Sesion(Roles.Admin, false, renovada)));
+            Assert.True(Roles.PuedeEntrarClinica(Sesion(Roles.Admin, false, renovada)));
         }
     }
 
