@@ -596,6 +596,8 @@ public class ClinicaModuloTests
         Assert.Equal("•••••233", Assert.Single(await e.Citas.PacientesDeSede(Ana, "40112233")).Documento);
         foreach (var nada in new[] { "jo", "4011", "40445566", " " }) Assert.Empty(await Ids(nada));
 
+        Assert.Equal(new PacienteElegidoRes("40112233", "José Peña Díaz", "999111222"), await e.Citas.PacienteDeSede(Ana, 500));
+        await Assert.ThrowsAsync<BadRequestException>(() => e.Citas.PacienteDeSede(Ana, 501));   // de otra sede
         var cita = await e.Citas.Registrar(Ana, Req(500));
         Assert.Equal(("JOSÉ PEÑA DÍAZ", "40112233", "999111222"), (cita.Paciente, cita.Documento, cita.Telefono));
         Assert.Empty(await Ids("pena jose"));                                                      // ya está en su propia lista

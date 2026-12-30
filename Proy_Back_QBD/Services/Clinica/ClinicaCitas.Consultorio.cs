@@ -141,8 +141,8 @@ namespace Proy_back_QBD.Services.Clinica
                 .Select(f => new PacienteBusquedaRes { Id = f.Id, Nombre = f.Nombre.Trim(), Documento = AppMedicoReglas.OcultarDocumento(f.Dni) }).ToList();
         }
 
-        /// <summary>Completa la cita con los datos del paciente de la sede. Solo sirve si es de una sede del médico.</summary>
-        private async Task TomarDeSede(string cmp, int pacienteId, CitaAgendaReq req)
+        /// <summary>Datos de un paciente de la sede para su cita. Solo si es de una sede del médico y su documento sirve.</summary>
+        public async Task<PacienteElegidoRes> PacienteDeSede(string cmp, int pacienteId)
         {
             var sedes = await SedesDe(cmp);
             var p = await Db.Pacientes.AsNoTracking().Where(x => x.Id == pacienteId && sedes.Contains(x.SedeId) && x.Persona != null)
@@ -155,10 +155,8 @@ namespace Proy_back_QBD.Services.Clinica
             var registrado = await Db.ClinicaPacientes.Where(x => x.Documento == doc).Select(x => x.Nombre).FirstOrDefaultAsync();
             if (registrado != null && !MismaPersona(registrado, p.NombreCompleto))
                 throw new BadRequestException("El documento de este paciente ya está a nombre de otra persona. Pide a QBD que lo corrija o regístralo con «+ Nuevo».");
-            req.Documento = doc;
-            req.Nombre = p.NombreCompleto;
             var telefono = AppMedicoReglas.Limpiar(p.Telefono);
-            req.Telefono = AppMedicoReglas.TelefonoValido(telefono) ? telefono : null;
+            return new PacienteElegidoRes(doc, (p.NombreCompleto ?? "").Trim(), AppMedicoReglas.TelefonoValido(telefono) ? telefono : null);
         }
 
         /// <summary>Mismo nombre aunque cambien el orden, las tildes o falte alguno: comparten dos palabras (o la única que hay).</summary>

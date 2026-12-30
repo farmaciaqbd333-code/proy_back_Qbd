@@ -204,6 +204,14 @@ namespace Proy_back_QBD.Controllers
             return Ok(await _citas.PacientesDeSede(_yo.Cmp, req.Texto));
         }
 
+        /// <summary>Documento y teléfono del paciente de la sede que se eligió en la búsqueda.</summary>
+        [HttpGet("pacientes/sede/{id:int}")]
+        public async Task<IActionResult> PacienteElegido(int id)
+        {
+            if (!_limite.Permitir($"clinica-elegido:{_yo.EsAsistente}:{_yo.CuentaId}")) throw new BadRequestException("Demasiadas consultas. Espera un minuto.");
+            return Ok(await _citas.PacienteDeSede(_yo.Cmp, id));
+        }
+
         [HttpPost("pacientes/documento")]
         public async Task<IActionResult> PorDocumento([FromBody] ClinicaLoginReq req)
         {

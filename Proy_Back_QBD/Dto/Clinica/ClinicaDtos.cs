@@ -144,6 +144,9 @@ namespace Proy_back_QBD.Dto.Clinica
         public int? PacienteSedeId { get; set; }
     }
 
+    /// <summary>Paciente de la sede ya elegido para la cita, con el documento completo para comprobar que es él.</summary>
+    public sealed record PacienteElegidoRes(string Documento, string Nombre, string? Telefono);
+
     public class TextoBuscarReq { public string? Texto { get; set; } }
 
     /// <summary>Cambios a una cita. Fecha y hora null = no se mueve.</summary>
