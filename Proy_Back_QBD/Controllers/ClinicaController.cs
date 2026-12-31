@@ -277,6 +277,10 @@ namespace Proy_back_QBD.Controllers
         [HttpPost("citas")]
         public async Task<IActionResult> Registrar([FromBody] CitaAgendaReq req) => Ok(await _citas.RegistrarQbd(req, Yo));
 
+        /// <summary>Cambia la fecha, la hora o el lugar; lo pagado se mantiene.</summary>
+        [HttpPut("citas/{id:int}/hora")]
+        public async Task<IActionResult> Mover(int id, [FromBody] MoverCitaReq req) => Ok(await _citas.Mover(id, req));
+
         [HttpGet("tipos")]
         public async Task<IActionResult> Tipos([FromQuery] string? cmp) => Ok(await _citas.TiposQbd(cmp));
 

@@ -85,6 +85,20 @@ namespace Proy_back_QBD.Services.Clinica
             return (await ACitas(Db.ClinicaCitas.Where(c => c.Id == cita.Id))).Single();
         }
 
+        /// <summary>Pasa la cita a otra fecha u hora con el mismo médico. Conserva el número, el importe y los pagos.</summary>
+        public async Task<CitaRes> Mover(int id, MoverCitaReq req)
+        {
+            var c = await CitaQbd(id);
+            if (!EstadosCita.Abierta(c.Estado)) throw new BadRequestException($"La cita ya está {c.Estado.ToLowerInvariant()} y no se puede cambiar de hora.");
+            if (c.Ingreso != null) throw new BadRequestException("El paciente ya ingresó a la consulta: la cita no se puede cambiar de hora.");
+            var duracion = req.DuracionMin ?? c.DuracionMin;
+            await ValidarHora(c.Cmp, c.PacienteId, req.Fecha, req.Hora, duracion, req.SedeId, req.HoraEspecial, c.Id);
+            (c.Fecha, c.Hora, c.DuracionMin, c.SedeId, c.FechaModificacion) = (req.Fecha, req.Hora, duracion, req.SedeId, Ahora());
+            try { await GuardarCita(); }
+            catch (DbUpdateConcurrencyException) { throw new BadRequestException(OtroCobro); }
+            return (await ACitas(Db.ClinicaCitas.Where(x => x.Id == id))).Single();
+        }
+
         // ===================== Cobro =====================
 
         private static string? Corto(string? nombre) => AppMedicoReglas.Limpiar(nombre) is { } n ? n[..Math.Min(n.Length, 200)] : null;

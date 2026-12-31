@@ -742,6 +742,45 @@ public class ClinicaModuloTests
     }
 
     [Fact]
+    public async Task ModuloQbd_CambiaLaHoraSinPerderElPago()
+    {
+        var e = await Crear();
+        var yo = new UsuarioQbd(7, "ELENA RECEPCION");
+        await e.Citas.GuardarAgenda(Ana, Agenda());
+        var hoy = Manana.AddDays(-1);
+        Task Falla(Func<Task> f) => Assert.ThrowsAsync<BadRequestException>(f);
+        Task<CitaRes> Registrar(string doc, string cmp, DateOnly dia, int hora, int min = 0) => e.Citas.RegistrarQbd(new()
+        { Cmp = cmp, Documento = doc, Nombre = "Paciente " + doc, Tipo = "Control", Valor = 100, Fecha = dia, Hora = new(hora, min), SedeId = 1, HoraEspecial = true }, yo);
+        MoverCitaReq A(DateOnly dia, int hora, int min = 0, bool especial = false, int? dura = null) => new() { Fecha = dia, Hora = new(hora, min), SedeId = 1, HoraEspecial = especial, DuracionMin = dura };
+
+        var c = await Registrar("11111111", Ana, Manana, 9);
+        await e.Citas.Pagar(c.Id, new PagoReq { Importe = 40, Modalidad = "Yape" }, yo);
+        var otra = await Registrar("22222222", Ana, Manana, 9, 30);
+        await Registrar("11111111", Luis, Manana.AddDays(1), 9);
+
+        await Falla(() => e.Citas.Mover(c.Id, A(Manana, 9, 30)));                         // ocupada por otro paciente
+        await Falla(() => e.Citas.Mover(c.Id, A(Manana.AddDays(1), 9)));                  // el paciente está con otro médico
+        await Falla(() => e.Citas.Mover(c.Id, A(Manana, 20)));                            // fuera de horario sin pedirlo
+        await Falla(() => e.Citas.Mover(c.Id, A(hoy.AddDays(-1), 9, especial: true)));    // ya pasó
+        await Falla(() => e.Citas.Mover(c.Id, A(Manana, 23, 45, true)));                  // pasa la medianoche
+        await Falla(() => e.Citas.Mover(c.Id, A(Manana, 9, dura: 45)));                   // más larga: pisa la siguiente
+
+        var r = await e.Citas.Mover(c.Id, A(Manana, 9, 10, true, 15));                    // se cruza solo consigo misma
+        Assert.Equal((c.Id, new TimeOnly(9, 10), 15), (r.Id, r.Hora, r.DuracionMin));
+        r = await e.Citas.Mover(c.Id, A(hoy, 20, especial: true));
+        Assert.Equal((hoy, new TimeOnly(20, 0), 15, "CONFIRMADA", 100m, 40m), (r.Fecha, r.Hora, r.DuracionMin, r.Estado, r.Valor!.Value, r.Pagado));
+        Assert.Single((await e.Citas.Cobro(c.Id)).Pagos);
+        await e.Citas.Mover(otra.Id, A(Manana, 9));                                       // su hora anterior quedó libre
+
+        await e.Citas.Pagar(c.Id, new PagoReq { Importe = 60, Modalidad = "Yape" }, yo);
+        await e.Citas.Ingresar(c.Id);
+        await Falla(() => e.Citas.Mover(c.Id, A(Manana, 9, 30)));                         // ya ingresó
+        await e.Citas.CambiarEstado(otra.Id, null, new CitaEstadoReq { Estado = "CANCELADA", Respuesta = "x" });
+        await Falla(() => e.Citas.Mover(otra.Id, A(Manana, 9, 30)));
+        await Assert.ThrowsAsync<NotFoundException>(() => e.Citas.Mover(9999, A(Manana, 9)));
+    }
+
+    [Fact]
     public void ModuloQbd_EntranAdminAsistenteClinicaYQuienTengaLaCasilla()
     {
         var tipo = typeof(Proy_back_QBD.Controllers.ClinicaAdminController);

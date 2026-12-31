@@ -266,6 +266,17 @@ namespace Proy_back_QBD.Dto.Clinica
     public sealed record PacienteSedeRes(int Id, string Nombre, string? Documento, string? Telefono);
     public sealed record PacientesSedeRes(int Total, List<PacienteSedeRes> Pacientes);
 
+    /// <summary>Nueva fecha y hora de una cita. Duración null = la misma.</summary>
+    public class MoverCitaReq
+    {
+        public DateOnly Fecha { get; set; }
+        public TimeOnly Hora { get; set; }
+        public int? DuracionMin { get; set; }
+        public int? SedeId { get; set; }
+        /// <summary>Permite una hora fuera del horario o en un día bloqueado.</summary>
+        public bool HoraEspecial { get; set; }
+    }
+
     public class ImporteReq { public decimal? Valor { get; set; } }
     public class PagoReq { public decimal Importe { get; set; } public string? Modalidad { get; set; } public string? Operacion { get; set; } }
 
